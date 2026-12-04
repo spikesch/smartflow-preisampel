@@ -23,6 +23,7 @@ from .const import (
     DEFAULT_PEAK_FACTOR,
     DEFAULT_PROFIT_MARGIN_PCT,
     DEFAULT_VALLEY_FACTOR,
+    OPTIONAL_REGULATOR_KEYS,
     REGULATOR_KEYS,
     STATUS_SENSOR_KEYS,
 )
@@ -210,8 +211,7 @@ def read(hass: HomeAssistant, entry_id: str, now: datetime) -> BsfaiReading:
         margin_pct=_float(get_setting("profit_margin_pct", DEFAULT_PROFIT_MARGIN_PCT),
                           DEFAULT_PROFIT_MARGIN_PCT),
         very_cheap=_float(very_cheap, 0.0) or 0.0,
-        very_expensive=_float(get_setting("very_expensive_threshold",
-                                          profile.default_very_expensive_threshold), 0.0),
+        very_expensive=_very_expensive(get_setting, profile),
         expensive_threshold=_float(get_setting("price_threshold",
                                                profile.default_expensive_threshold), 0.0),
         avg_charge_price=_float(avg_charge, None),
@@ -226,7 +226,8 @@ def read(hass: HomeAssistant, entry_id: str, now: datetime) -> BsfaiReading:
 
     entities = entity_ids(hass, entry_id, coord)
     notes: list[str] = []
-    missing = [key for key, entity_id in entities.items() if not entity_id]
+    missing = [key for key, entity_id in entities.items()
+               if not entity_id and key not in OPTIONAL_REGULATOR_KEYS]
     if missing:
         notes.append(f"BSFAI-Entities nicht gefunden: {', '.join(missing)}")
     return BsfaiReading(
@@ -240,6 +241,18 @@ def read(hass: HomeAssistant, entry_id: str, now: datetime) -> BsfaiReading:
         battery=_battery(hass, entry_id, coord, entities.get("soc"), notes),
         notes=notes,
     )
+
+
+def _very_expensive(get_setting, profile) -> float:
+    """Sehr-teuer-Schwelle, 0 = aus.
+
+    BSFAI-Versionen ohne diese Einstellung (spikesch-Fork) haben auch keinen
+    Profil-Default dafuer; ein dort noch gespeicherter Altwert zaehlt nicht.
+    """
+    default = getattr(profile, "default_very_expensive_threshold", None)
+    if default is None:
+        return 0.0
+    return _float(get_setting("very_expensive_threshold", default), 0.0)
 
 
 def _version() -> str | None:

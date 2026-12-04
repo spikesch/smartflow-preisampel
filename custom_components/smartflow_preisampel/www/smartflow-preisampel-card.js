@@ -403,7 +403,7 @@ class SmartflowPreisampelCard extends HTMLElement {
         peak_factor: 1 + this._sim.markup / 100,
         margin_pct: this._sim.margin,
         very_cheap: this._sim.very_cheap,
-        very_expensive: this._sim.very_expensive,
+        very_expensive: this._sim.very_expensive ?? 0,
         expensive_threshold: L.expensive_threshold,
         avg_charge_price: L.avg_charge_price,
         feed_in: L.feed_in,
@@ -606,7 +606,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       return out;
     };
     const base = {
-      margin_pct: this._sim.margin, very_cheap: this._sim.very_cheap, very_expensive: this._sim.very_expensive,
+      margin_pct: this._sim.margin, very_cheap: this._sim.very_cheap, very_expensive: this._sim.very_expensive ?? 0,
       expensive_threshold: L.expensive_threshold, avg_charge_price: L.avg_charge_price, feed_in: L.feed_in,
     };
     const score = (discount, markup) => {
@@ -932,8 +932,8 @@ class SmartflowPreisampelCard extends HTMLElement {
       { key: "markup", entity: ents.peak_factor, label: this._t().markup },
       { key: "margin", entity: ents.profit_margin_pct, label: this._t().margin },
       { key: "very_cheap", entity: ents.very_cheap_price, label: this._t().very_cheap },
-      { key: "very_expensive", entity: ents.very_expensive_threshold, label: this._t().very_expensive },
-    ];
+      { key: "very_expensive", entity: ents.very_expensive_threshold, label: this._t().very_expensive, optional: true },
+    ].filter((r) => !r.optional || (r.entity && this._hass?.states[r.entity]));
   }
 
   _setupSimulator() {

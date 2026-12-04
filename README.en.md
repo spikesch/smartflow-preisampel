@@ -31,6 +31,7 @@ Two styles, switchable with a toggle in the card editor:
   very-cheap and very-expensive thresholds
 - **History**: a bar below the chart shows what BSFAI actually did (charging · discharging · idle), the tooltip adds the state of charge
 - **Simulator** with five sliders: valley discount, peak markup, profit margin, very-cheap and very-expensive threshold.
+  If the BSFAI version has no very-expensive threshold, the "very expensive" level, its line and its slider are left out; everything else works as before.
   Above them the **saving** above the discharge threshold per kWh and in total in € – with the real and the slider values –
   and an **“Optimise”** button that sets peak markup and valley discount for the prices shown.
   The colours follow the sliders instantly while BSFAI keeps running on its real settings.

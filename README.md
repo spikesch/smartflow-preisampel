@@ -31,6 +31,7 @@ Zwei Stile, im Karten-Editor per Schalter umschaltbar:
 - **Schwellen** als Linien: Ladeschwelle (Tal), Entladeschwelle, Peak-Schwelle sowie die festen Sehr-billig- und Sehr-teuer-Schwellen
 - **Verlauf**: ein Balken darunter zeigt, was BSFAI tatsächlich getan hat (lädt · entlädt · bereit), der Tooltip zusätzlich den Ladestand
 - **Simulator** mit fünf Schiebern: Talpreis-Abschlag, Peakpreis-Aufschlag, Gewinnmarge, Sehr-billig- und Sehr-teuer-Schwelle.
+  Hat die BSFAI-Version keine Sehr-teuer-Schwelle, entfallen Stufe „sehr teuer“, ihre Linie und ihr Schieber; der Rest arbeitet unverändert.
   Darüber die **Ersparnis** über der Entladeschwelle je kWh und insgesamt in € – mit den echten und den Schieberwerten –
   und ein Knopf **„Optimieren“**, der Peakpreis-Aufschlag und Talpreis-Abschlag für die angezeigten Preise einstellt.
   Die Farben folgen sofort den Schiebern, BSFAI regelt währenddessen mit seinen echten Werten weiter.

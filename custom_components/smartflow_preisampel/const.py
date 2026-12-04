@@ -21,6 +21,10 @@ REGULATOR_KEYS = (
     "very_expensive_threshold",
 )
 
+# Regler, die nicht jede BSFAI-Version hat. Fehlen sie, gilt die Funktion als
+# aus (spikesch-Fork: "Sehr teuer" ist dort komplett entfernt).
+OPTIONAL_REGULATOR_KEYS = ("very_expensive_threshold",)
+
 # BSFAI-Sensoren, deren Historie der Verlaufsbalken braucht.
 STATUS_SENSOR_KEYS = ("ai_status", "decision_reason")
 
