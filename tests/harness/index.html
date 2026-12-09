@@ -2,32 +2,30 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>Preisampel Prüfstand</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartFlow Preisampel – Prüfstand</title>
+<!--
+  Zeigt die Karte ohne Home Assistant. Daten:
+    ?snap=demo      demo.json  (erfundene Beispieldaten, make_demo.py; daraus die Bilder der README)
+    sonst           snapshot.json (eigene Daten, make_snapshot.py; nicht eingecheckt)
+  Weitere Parameter: theme=wattrio|neon|bsfai, lang=de|en, config={...} (JSON, Kartenoptionen),
+  pop=<Stunde> öffnet das Kästchen eines Netzbezug-Balkens, shot blendet die Überschrift aus.
+  Start im Repo-Ordner: python -m http.server 8765 → http://localhost:8765/tests/harness/index.html
+-->
 <style>
-  :root { --primary-text-color: #1f2937; --secondary-text-color: #6b7280; --card-background-color: #fff;
-          --divider-color: #e5e7eb; --primary-color: #03a9f4; --text-primary-color: #fff; }
-  body { font-family: Roboto, Arial, sans-serif; background: #f3f4f6; margin: 16px; }
-  #slot { max-width: 1100px; }
-  ha-card { display: block; background: var(--card-background-color); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
-  #log { font: 12px monospace; white-space: pre-wrap; margin-top: 12px; }
-  /* ?shot: Bild fuer die README - ohne Protokoll, durchsichtiger Hintergrund */
-  body.shot { background: transparent; margin: 12px; }
-  body.shot #log { display: none; }
+  body { font-family: Roboto, "Segoe UI", Arial, sans-serif; background: #111418; margin: 16px; color: #ccd; }
+  .slot { max-width: 1100px; margin-bottom: 18px; }
+  h3 { font-weight: 500; font-size: 13px; color: #889; margin: 0 0 6px 4px; }
+  ha-card { display: block; }
+  body.shot h3 { display: none; }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/apexcharts@3.54.1/dist/apexcharts.min.js"></script>
 <script>
-  // apexcharts-card nur als leere Huelle: die echte Karte stellt ApexCharts
-  // global bereit, genau das braucht die Preisampel.
-  customElements.define("apexcharts-card", class extends HTMLElement {});
-  // Die Karte registriert sich erst, wenn das HA-Frontend steht.
   customElements.define("home-assistant", class extends HTMLElement {});
   customElements.define("ha-card", class extends HTMLElement {});
   customElements.define("ha-switch", class extends HTMLElement {
     connectedCallback() {
       if (this._box) return;
-      this._box = document.createElement("input");
-      this._box.type = "checkbox";
-      this._box.checked = !!this._pending;
+      this._box = document.createElement("input"); this._box.type = "checkbox"; this._box.checked = !!this._pending;
       this._box.addEventListener("change", () => this.dispatchEvent(new Event("change")));
       this.appendChild(this._box);
     }
@@ -38,35 +36,84 @@
 <script type="module" src="/custom_components/smartflow_preisampel/www/smartflow-preisampel-card.js"></script>
 </head>
 <body>
-<div id="slot"></div>
-<div id="log"></div>
+<div id="cards"></div>
 <script type="module">
-  const log = (m) => { document.getElementById("log").textContent += m + "\n"; };
-  if (new URLSearchParams(location.search).has("shot")) document.body.classList.add("shot");
-  window.__calls = [];
-  const snap = await (await fetch("snapshot.json")).json();
+  const q = new URLSearchParams(location.search);
+  if (q.has("shot")) document.body.classList.add("shot");
+  const snap = await (await fetch(q.get("snap") === "demo" ? "demo.json" : "snapshot.json")).json();
   const fixed = Date.parse(snap.now);
   Date.now = () => fixed;
   window.confirm = () => true;
+  const toS = (x) => { const n = typeof x === "number" ? x : Date.parse(x); return n > 1e11 ? n / 1000 : n; };
+  // 5-Minuten-Mittel aus dem Verlauf (Treppenfunktion), wenn der Schnappschuss keine Statistik hat
+  const fromHistory = (id, a, b) => {
+    const pts = (snap.history[id] || []).map((e) => [e.lu, parseFloat(e.s)]).filter((p) => isFinite(p[1]));
+    const out = [];
+    let i = 0, cur = null;
+    for (let t = Math.floor(a / 300) * 300; t < b; t += 300) {
+      let sum = 0, dur = 0, last = t;
+      while (i < pts.length && pts[i][0] < t + 300) {
+        if (cur != null && pts[i][0] > last) { sum += cur * (pts[i][0] - last); dur += pts[i][0] - last; }
+        if (pts[i][0] >= last) last = Math.max(t, pts[i][0]);
+        cur = pts[i][1]; i++;
+      }
+      if (cur != null) { sum += cur * (t + 300 - last); dur += t + 300 - last; }
+      if (dur > 0) out.push({ start: t * 1000, end: (t + 300) * 1000, mean: sum / dur });
+    }
+    return out;
+  };
+  const lang = q.get("lang") || "de";
   const hass = {
     states: snap.states,
-    locale: { language: new URLSearchParams(location.search).get("lang") || "de" },
-    language: "de",
-    themes: { darkMode: false },
-    callWS: async (msg) => { log("callWS " + msg.type); return snap.history; },
-    callService: async (domain, service, data) => { window.__calls.push({ domain, service, data }); log(`callService ${domain}.${service} ${JSON.stringify(data)}`); },
+    config: snap.config || { time_zone: "Europe/Berlin", currency: "EUR" },
+    locale: { language: lang },
+    language: lang,
+    themes: { darkMode: true },
     formatEntityState: (st, raw) => raw,
+    callService: async (d, s, data) => console.log("callService", d, s, data),
+    callWS: async (m) => {
+      const a = m.start_time ? Date.parse(m.start_time) / 1000 : 0, b = m.end_time ? Date.parse(m.end_time) / 1000 : 1e12;
+      if (m.type === "history/history_during_period") {
+        const out = {};
+        for (const id of m.entity_ids) {
+          let prev = null; const res = [];
+          for (const e of snap.history[id] || []) { if (e.lu < a) prev = { ...e, lu: a }; else if (e.lu <= b) res.push(e); }
+          if (prev) res.unshift(prev);
+          out[id] = res;
+        }
+        return out;
+      }
+      if (m.type === "recorder/statistics_during_period") {
+        const out = {};
+        for (const id of m.statistic_ids) {
+          const own = snap.stats_5minute && snap.stats_5minute[id];
+          out[id] = (own || fromHistory(id, a, Math.min(b, fixed / 1000))).filter((r) => toS(r.start) >= a && toS(r.start) < b);
+        }
+        return out;
+      }
+      throw new Error("Prüfstand kennt " + m.type + " nicht");
+    },
   };
-  await customElements.whenDefined("smartflow-preisampel-card");
-  const card = document.createElement("smartflow-preisampel-card");
-  const params = new URLSearchParams(location.search);
-  const extra = params.get("config") ? JSON.parse(params.get("config")) : {};
-  card.setConfig({ entity: "sensor.preisampel_preisstufe", ...extra });
-  document.getElementById("slot").appendChild(card);
-  card.hass = hass;
-  window.__card = card;
   window.__hass = hass;
-  log("Karte erstellt");
+  await customElements.whenDefined("smartflow-preisampel-card");
+  const themes = q.has("all") ? ["wattrio", "neon", "bsfai"] : [q.get("theme") || "wattrio"];
+  const extra = q.get("config") ? JSON.parse(q.get("config")) : {};
+  for (const th of themes) {
+    const box = document.createElement("div"); box.className = "slot";
+    box.innerHTML = `<h3>Farbwelt ${th}</h3>`;
+    const card = document.createElement("smartflow-preisampel-card");
+    card.setConfig({ entity: snap.entity, theme: th, ...extra });
+    box.appendChild(card);
+    document.getElementById("cards").appendChild(box);
+    card.hass = hass;
+    (window.__cards = window.__cards || []).push(card);
+  }
+  if (q.get("pop")) {
+    const c = window.__cards[0];
+    for (let i = 0; i < 100 && !(c._x && c._x.BZ.length); i++) await new Promise((r) => setTimeout(r, 100));
+    const bar = c._x && c._x.BZ.find((x) => new Date(x.t * 1000).getHours() === +q.get("pop"));
+    if (bar) await c._openHour(bar, c.shadowRoot.querySelector("svg").clientWidth * 0.3);
+  }
 </script>
 </body>
 </html>

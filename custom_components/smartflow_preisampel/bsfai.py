@@ -23,6 +23,7 @@ from .const import (
     DEFAULT_PEAK_FACTOR,
     DEFAULT_PROFIT_MARGIN_PCT,
     DEFAULT_VALLEY_FACTOR,
+    MEASUREMENT_KEYS,
     OPTIONAL_REGULATOR_KEYS,
     REGULATOR_KEYS,
     STATUS_SENSOR_KEYS,
@@ -227,7 +228,8 @@ def read(hass: HomeAssistant, entry_id: str, now: datetime) -> BsfaiReading:
     entities = entity_ids(hass, entry_id, coord)
     notes: list[str] = []
     missing = [key for key, entity_id in entities.items()
-               if not entity_id and key not in OPTIONAL_REGULATOR_KEYS]
+               if not entity_id and key not in OPTIONAL_REGULATOR_KEYS
+               and key not in MEASUREMENT_KEYS]
     if missing:
         notes.append(f"BSFAI-Entities nicht gefunden: {', '.join(missing)}")
     return BsfaiReading(
@@ -262,16 +264,60 @@ def _version() -> str | None:
         return None
 
 
-def entity_ids(hass: HomeAssistant, entry_id: str, coord: Any) -> dict[str, str | None]:
+def entity_ids(hass: HomeAssistant, entry_id: str, coord: Any) -> dict[str, Any]:
     """Regler und Statussensoren ueber ihre festen unique_ids finden - die
     entity_ids haengen von Sprache und Umbenennungen des Nutzers ab."""
     registry = er.async_get(hass)
-    found: dict[str, str | None] = {}
+    found: dict[str, Any] = {}
     for key in REGULATOR_KEYS:
         found[key] = registry.async_get_entity_id("number", BSFAI_DOMAIN, f"{entry_id}_{key}")
     for key in STATUS_SENSOR_KEYS:
         found[key] = registry.async_get_entity_id(
             "sensor", BSFAI_DOMAIN, f"{BSFAI_DOMAIN}_{entry_id}_{key}")
-    soc = getattr(getattr(coord, "entities", None), "soc", None)
-    found["soc"] = soc if isinstance(soc, str) and soc else None
+    selected = getattr(coord, "entities", None)
+    found["soc"] = _entity(selected, "soc")
+    found.update(measurement_entities(selected))
+    return found
+
+
+def _entity(selected: Any, name: str) -> str | None:
+    """Eine in BSFAI eingetragene entity_id; leer oder fehlend -> None."""
+    value = getattr(selected, name, None)
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _entity_list(selected: Any, *names: str) -> list[str]:
+    """Erste nicht leere Quelle aus BSFAIs Auswahl als Liste: Energiebereiche
+    (BSFAI 6) liefern Tupel, aeltere Versionen einzelne entity_ids."""
+    for name in names:
+        value = getattr(selected, name, None)
+        if isinstance(value, str):
+            value = (value,)
+        if isinstance(value, (list, tuple)):
+            found = list(dict.fromkeys(v for v in value if isinstance(v, str) and v.strip()))
+            if found:
+                return found
+    return []
+
+
+def measurement_entities(selected: Any) -> dict[str, Any]:
+    """Messsensoren aus BSFAIs Einstellung (coordinator.entities), siehe
+    MEASUREMENT_KEYS. Netz in derselben Reihenfolge wie BSFAIs _get_grid:
+    Netzleistungen (Energiebereich, je Phase oder ein Sensor), sonst
+    Bezugssensoren. Bei Shelly direkt oder ohne Netzmessung gibt es keinen."""
+    grid_mode = getattr(selected, "grid_mode", None)
+    found: dict[str, Any] = {key: None for key in MEASUREMENT_KEYS}
+    found["battery_power"] = _entity(selected, "battery_ac_power")
+    if grid_mode not in ("none", "shelly_pro_3em", "shelly_pro_3em_modbus", "shelly_3em"):
+        power = _entity_list(selected, "grid_power_entities", "grid_phase_power_entities")
+        if not power and grid_mode in (None, "single"):
+            power = _entity_list(selected, "grid_power")
+        imports = [] if power else _entity_list(selected, "grid_import_entities")
+        if not power and not imports and grid_mode in (None, "split"):
+            imports = _entity_list(selected, "grid_import")
+        found["grid_power"] = power or None
+        found["grid_import"] = imports or None
+    found["pv"] = _entity_list(selected, "pv_entities", "pv", "native_pv") or None
+    found["additional_battery_charge"] = _entity(selected, "additional_battery_charge")
+    found["additional_battery_discharge"] = _entity(selected, "additional_battery_discharge")
     return found

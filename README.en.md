@@ -10,26 +10,51 @@
 
 The price traffic light shows as a chart how Battery SmartFlow AI (BSFAI) rates the upcoming electricity
 prices – from “very cheap” to “very expensive” – and which thresholds it uses to charge and discharge.
+It also shows the state of charge of your batteries, the grid import per hour and the PV power.
 The built-in simulator lets you try BSFAI's price settings without changing how your battery is controlled.
 
 ## What it looks like
 
-Two styles, switchable with a toggle in the card editor:
+**Wattrio** (default) – matching the design of [Wattrio](https://github.com/spikesch/energiefluss): deep blue card in a glass look, with the grid import bars as glass columns
 
-**Standard** – follows your dashboard theme (light or dark)
+![Price traffic light, Wattrio colour scheme](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-wattrio-en.png)
 
-![Price traffic light, standard style](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-standard-en.png)
+Tapping a grid import bar shows where that hour's electricity went:
 
-**BSFAI style** – always dark, in the colours of the Battery SmartFlow AI dashboard
+![Tapping a grid import bar](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-wattrio-en-klick.png)
 
-![Price traffic light, BSFAI style](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-bsfai-en.png)
+**Neon** – dark, with strong traffic light colours
+
+![Price traffic light, Neon colour scheme](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-neon-en.png)
+
+**BSFAI** – in the colours of the Battery SmartFlow AI dashboard
+
+![Price traffic light, BSFAI colour scheme](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-bsfai-en.png)
+
+The pictures show sample data with two batteries. You choose the colour scheme in the card editor.
+
+## New in 2.0
+
+- **State of charge curve** of the battery BSFAI controls, with its own axis on the right (0–100 %)
+- **More state of charge lines**: add any state of charge sensor, e.g. for a second battery
+- **Grid import bars** per hour in kWh. Tapping one shows what was bought, roughly what it cost and **where it went** –
+  an estimated split between the batteries and the house, e.g. “1.62 kWh: 0.90 into battery 2, 0.38 into Zendure, 0.35 into the house”
+- **PV curve** with the current power
+- **Battery 2 strip**: if you entered the blocking sensors of a second battery in BSFAI, a second strip below the BSFAI
+  strip shows when it charged and discharged
+- **Three colour schemes**: Wattrio, Neon and BSFAI
+- **Own chart** – the card no longer needs apexcharts-card
+
+The price traffic light takes the sensors for state of charge, battery power, grid and PV from your BSFAI settings.
+You don't need to enter anything extra.
 
 ## What it shows
 
 - **Price levels** as coloured areas per 15-minute slot: very cheap · valley · neutral · expensive · peak · very expensive
 - **Thresholds** as lines: charge threshold (valley), discharge threshold, peak threshold and the fixed
-  very-cheap and very-expensive thresholds
-- **History**: a bar below the chart shows what BSFAI actually did (charging · discharging · idle), the tooltip adds the state of charge
+  very-cheap and very-expensive thresholds. Tapping a legend entry shows or hides it
+- **History**: a strip below the chart shows what BSFAI actually did (charging · discharging · idle)
+- **State of charge, grid import and PV** (see [New in 2.0](#new-in-20))
 - **Simulator** with five sliders: valley discount, peak markup, profit margin, very-cheap and very-expensive threshold.
   If the BSFAI version has no very-expensive threshold, the "very expensive" level, its line and its slider are left out; everything else works as before.
   Above them the **saving** above the discharge threshold per kWh and in total in € – with the real and the slider values –
@@ -38,7 +63,6 @@ Two styles, switchable with a toggle in the card editor:
   Only **“Apply to BSFAI”** writes the changed values – after asking you – to BSFAI's settings.
 - **Saving** in the header and the tooltip, the “profit margin” slider also shows its amount in ct (see [What does the saving mean?](#what-does-the-saving-mean))
 - **“Price level” sensor** with the current level, e.g. for your own automations
-- **Two styles**: standard (follows the HA theme) or BSFAI style (dark, like the Battery SmartFlow AI dashboard)
 - **Self-test**: the price traffic light continuously compares its thresholds with BSFAI's live values and
   shows a warning on the card if a BSFAI version calculates differently
 
@@ -46,24 +70,32 @@ The price traffic light only visualises. It makes no decisions of its own and do
 will charge: BSFAI considers much more than the price thresholds (PV surplus, state of charge, learned planning …).
 A price below the charge threshold therefore does not necessarily mean BSFAI will charge.
 
+### Where did the purchase go?
+
+The split shown for a grid import bar is an **estimate** from the measurements in Home Assistant, calculated in
+5-minute steps: PV covers the house first, PV surplus charges the batteries, the grid supplies the rest of the
+charging – split by how much each battery charged in those 5 minutes. Whatever is left of the grid import went into
+the house. The values are not a bill and not suitable as evidence towards your energy supplier.
+
+The price traffic light does not know individual appliances – it only sees what BSFAI sees.
+
 ## Requirements
 
 - Home Assistant 2024.10 or newer
 - [Battery SmartFlow AI](https://github.com/PalmManiac/battery-smartflow-ai), set up and running
-  (tested with 5.1.x and 5.2.x, most recently 5.2.6)
-- [apexcharts-card](https://github.com/RomRider/apexcharts-card) from HACS – the price traffic light uses the
-  chart library that apexcharts-card provides
+  (tested with 5.1.x and 5.2.x, most recently 5.2.6; checked against 6.0, including energy scopes made of several sensors)
+- For the state of charge, grid and PV curves the sensors should be recorded by the recorder (Home Assistant default)
 
 Prices, currency and settings come from your BSFAI instance. The electricity price provider behind it
 (Tibber, Nord Pool, EPEX, aWATTar …) does not matter as long as BSFAI supports it.
 
 ## Installation
 
-### Via HACS (custom repository)
+### Via HACS
 
-1. Open HACS → menu ⋮ → **Custom repositories**
-2. Add `https://github.com/spikesch/smartflow-preisampel`, type **Integration**
-3. Download **SmartFlow Preisampel** and restart Home Assistant
+1. Search HACS for **SmartFlow Preisampel**. If it is not listed yet: menu ⋮ → **Custom repositories** →
+   add `https://github.com/spikesch/smartflow-preisampel`, type **Integration**
+2. Download **SmartFlow Preisampel** and restart Home Assistant
 
 ### Manually
 
@@ -83,23 +115,39 @@ There is no need to add a dashboard resource – the integration loads the card 
 ```yaml
 type: custom:smartflow-preisampel-card
 entity: sensor.preisampel_battery_smartflow_ai_preisstufe
+theme: wattrio
+extra_soc: sensor.battery_2_soc
+extra_soc_name: Battery 2
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `entity` | – | Price level sensor of the price traffic light (required) |
 | `title` | “Price traffic light” | Card title |
-| `height` | `420` | Chart height in pixels (250–900) |
-| `bsfai_style` | `false` | **BSFAI style**: dark card using the colours of the Battery SmartFlow AI dashboard, independent of the HA theme |
-| `show_history` | `true` | Show the history bar (what BSFAI did) |
+| `theme` | `wattrio` | Colour scheme: `wattrio`, `neon` or `bsfai` |
+| `height` | `340` | Chart height in pixels (250–900) |
+| `show_history` | `true` | Show the history strip (what BSFAI did) |
 | `show_simulator` | `true` | Show the simulator |
 | `simulation_on` | `true` | Simulator switched on when the card opens |
-| `colors` | – | Custom colours as hex values, in the card editor under “Colours” – apply to both styles |
-
-Colour keys: `b` `l` `m` `h` `p` `x` (price levels), `valley` `effective` `peak` `very_cheap` `very_expensive`
-(lines), `act_c` `act_d` `act_i` (history: charging, discharging, idle).
+| `extra_soc` | – | Additional state of charge sensor, drawn as its own line |
+| `extra_soc_name` | sensor name | Name of that line |
+| `soc_lines` | – | Several additional lines: a list of sensors or of entries with `entity` and `name` |
+| `second_name` | “Battery 2” | Name of the second battery from BSFAI's blocking sensors |
+| `battery_power` | as in BSFAI | Battery power in W (+ = discharging), only if you want a different sensor |
+| `grid_power` | as in BSFAI | Grid power in W (+ = import), one sensor or a list |
+| `pv_power` | as in BSFAI | PV power in W, one sensor or a list |
+| `wattrio` | `false` | Batteries, grid import and PV from [Wattrio](https://github.com/spikesch/energiefluss) instead of BSFAI |
 
 The card follows the Home Assistant language (German or English).
+
+### Upgrading from 1.x
+
+- The card now draws its own chart – **apexcharts-card is no longer needed**.
+- `bsfai_style: true` automatically selects the BSFAI colour scheme. The light “Standard” style is gone, all colour
+  schemes are dark.
+- **Custom colours** (`colors`) are not available for now; the setting is ignored. If you miss them, please
+  [let us know](https://github.com/spikesch/smartflow-preisampel/issues).
+- All other options keep working.
 
 ## How the thresholds are calculated
 
@@ -223,12 +271,19 @@ Please attach both to an [issue](https://github.com/spikesch/smartflow-preisampe
 `tests/harness/` is a test bench that renders the card in a browser without Home Assistant:
 
 ```bash
-HA_URL=http://homeassistant.local:8123 HA_TOKEN=<long-lived token> python tests/harness/make_snapshot.py
 python -m http.server 8765
 ```
 
-Then open `http://localhost:8765/tests/harness/index.html` (`?lang=en` for English).
-`snapshot.json` contains your real data and is not committed.
+Then open `http://localhost:8765/tests/harness/index.html?snap=demo` – with sample data from `demo.json`
+(regenerate with `python tests/harness/make_demo.py`). More parameters: `theme=wattrio|neon|bsfai`, `lang=en`.
+
+With your own data:
+
+```bash
+HA_URL=http://homeassistant.local:8123 HA_TOKEN=<long-lived token> python tests/harness/make_snapshot.py
+```
+
+Then open `index.html` without `snap`. `snapshot.json` contains your real data and is not committed.
 
 ## Thanks & licence
 

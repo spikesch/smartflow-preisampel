@@ -57,13 +57,17 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
     ladder["cls"] = {k: cls.count(k) for k in "blmhpx"}
 
     entities = {}
-    for key, entity_id in (data.get("entities") or {}).items():
+    def describe(entity_id):
         state = hass.states.get(entity_id) if entity_id else None
-        entities[key] = {
+        return {
             "entity_id": entity_id,
             "state": state.state if state else None,
             "unit": state.attributes.get("unit_of_measurement") if state else None,
         }
+
+    for key, entity_id in (data.get("entities") or {}).items():
+        # Messsensoren koennen Listen sein (mehrere Netz- oder PV-Sensoren)
+        entities[key] = [describe(e) for e in entity_id] if isinstance(entity_id, list) else describe(entity_id)
 
     out.update({
         "bsfai_version": data.get("bsfai_version"),

@@ -1,42 +1,35 @@
 /*
- * SmartFlow Preisampel - Karte
+ * SmartFlow Preisampel – Karte
  *
- * Zeichnet die Preisleiter der Integration smartflow_preisampel mit ApexCharts.
- * Voraussetzung ist apexcharts-card (HACS): die Karte selbst wird nicht benutzt,
- * aber sie bringt die ApexCharts-Bibliothek mit und stellt sie global bereit.
+ * Zeichnet die Preisleiter der Integration smartflow_preisampel als SVG (ohne
+ * apexcharts-card): Preisstufen, Schwellen, was BSFAI getan hat, dazu Ladestand
+ * des von BSFAI gesteuerten Akkus, Netzbezug je Stunde (antippbar: wohin der Kauf
+ * ging) und PV. Alle Sensoren kommen aus der BSFAI-Einstellung des Nutzers, die
+ * Integration reicht sie im Attribut "entities" durch.
  *
- * Der Rechenkern ladder() entspricht ladder.py der Integration. Er laeuft nur im
- * Simulator; ohne Simulation zeigt die Karte die fertig gerechnete Leiter.
+ * Die Preisampel bleibt eine reine Anzeige: BSFAI steuert, die Karte zeigt.
+ * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const VERSION = "1.1.1";
-const CARD = "smartflow-preisampel-card";
-const EDITOR = "smartflow-preisampel-card-editor";
+const PA_VERSION = "2.0.0";
+const PA_TAG = "smartflow-preisampel-card";
 
-const TEXT = {
+const PA_TEXT = {
   de: {
     title: "Preisampel",
     classes: { b: "sehr billig", l: "Talpreis", m: "neutral", h: "teuer", p: "Peak", x: "sehr teuer" },
-    valley: "Ladeschwelle (Tal)",
-    effective: "Entladeschwelle",
-    peak: "Peak-Schwelle",
-    very_cheap: "Sehr-billig-Schwelle",
-    very_expensive: "Sehr-teuer-Schwelle",
+    valley: "Ladeschwelle (Tal)", effective: "Entladeschwelle", peak: "Peak-Schwelle",
+    very_cheap: "Sehr-billig-Schwelle", very_expensive: "Sehr-teuer-Schwelle",
+    short: { valley: "Ladeschwelle", effective: "Entladeschwelle", peak: "Peak", very_cheap: "sehr billig", very_expensive: "sehr teuer" },
     act: { c: "lädt", d: "entlädt", i: "bereit" },
-    now: "jetzt",
-    price: "Preis",
-    soc: "Ladestand",
-    did: "BSFAI",
+    now: "jetzt", price: "Preis", soc: "Ladestand", did: "BSFAI", bsfai_soc: "Akku (BSFAI)", second: "Akku 2", second_hint: "zweiter Akku, den BSFAI überwacht",
+    grid: "Netzbezug", pv: "PV", bezug: "Bezug",
     simulation: "Simulation",
     sim_hint: "Die Farben zeigen die Schieberwerte. BSFAI regelt weiter mit den echten Werten, bis du übernimmst.",
-    discount: "Talpreis-Abschlag",
-    markup: "Peakpreis-Aufschlag",
-    margin: "Gewinnmarge",
-    reset: "Auf echte Werte",
-    apply: "In BSFAI übernehmen",
+    discount: "Talpreis-Abschlag", markup: "Peakpreis-Aufschlag", margin: "Gewinnmarge",
+    reset: "Auf echte Werte", apply: "In BSFAI übernehmen",
     apply_confirm: "Diese Werte in Battery SmartFlow AI übernehmen? BSFAI regelt danach damit.",
     applied: "Übernommen.",
-    no_apex: "apexcharts-card ist nicht installiert oder noch nicht geladen. Bitte über HACS installieren.",
     no_entity: "Entity nicht gefunden",
     unavailable: "Keine Daten: Battery SmartFlow AI läuft nicht oder ist nicht kompatibel (siehe HA-Protokoll).",
     mismatch: "Achtung: Diese BSFAI-Version rechnet die Schwellen anders als die Ampel. Die Farben können abweichen.",
@@ -52,32 +45,29 @@ const TEXT = {
     cost: "Akku-Strom kostet",
     cost_eff: (avg, eff) => `Ø Ladepreis ${avg} ÷ Wirkungsgrad ${eff}`,
     cost_no_eff: (avg) => `Ø Ladepreis ${avg}, ohne Ladeverluste (noch zu wenig Messwerte)`,
-    editor: { entity: "Preisampel-Sensor", title: "Titel", height: "Höhe", bsfai_style: "BSFAI-Stil (dunkel wie das Dashboard von Battery SmartFlow AI)", show_history: "Verlauf anzeigen (was BSFAI getan hat)", show_simulator: "Simulator anzeigen", simulation_on: "Simulator beim Öffnen eingeschaltet", colors: "Farben" },
+    hint_bar: "Klick oder Tippen unten auf den Balken: Kauf und Akkus dieser Stunde", bats_hour: "Akkus in dieser Stunde", charged: "geladen", discharged: "entladen", pv_hour: "PV in dieser Stunde",
+    running: "läuft", loading: "Lade …", close: "Schließen",
+    bought: "Gekauft", rough: "Ungefähre Werte aus den Messungen in Home Assistant. Keine Abrechnung und nicht als Nachweis gegenüber dem Energieversorger geeignet.",
+    where: "Wohin ging der Kauf (geschätzt)", to_house: "ins Haus", into: (n) => `in ${n}`,
+    where_note: "Geschätzt aus Netz, PV und Akkuleistung: PV deckt zuerst das Haus, Überschuss lädt die Akkus, den Rest lädt das Netz.",
+    values: "Werte in kWh", from_bats: "aus Akkus", error: "Fehler",
     days: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
   },
   en: {
     title: "Price traffic light",
     classes: { b: "very cheap", l: "valley", m: "neutral", h: "expensive", p: "peak", x: "very expensive" },
-    valley: "Charge threshold (valley)",
-    effective: "Discharge threshold",
-    peak: "Peak threshold",
-    very_cheap: "Very cheap threshold",
-    very_expensive: "Very expensive threshold",
+    valley: "Charge threshold (valley)", effective: "Discharge threshold", peak: "Peak threshold",
+    very_cheap: "Very cheap threshold", very_expensive: "Very expensive threshold",
+    short: { valley: "Charge", effective: "Discharge", peak: "Peak", very_cheap: "very cheap", very_expensive: "very expensive" },
     act: { c: "charging", d: "discharging", i: "idle" },
-    now: "now",
-    price: "Price",
-    soc: "State of charge",
-    did: "BSFAI",
+    now: "now", price: "Price", soc: "State of charge", did: "BSFAI", bsfai_soc: "Battery (BSFAI)", second: "Battery 2", second_hint: "second battery monitored by BSFAI",
+    grid: "Grid import", pv: "PV", bezug: "Import",
     simulation: "Simulation",
     sim_hint: "Colours follow the sliders. BSFAI keeps using its real settings until you apply them.",
-    discount: "Valley discount",
-    markup: "Peak markup",
-    margin: "Profit margin",
-    reset: "Back to real values",
-    apply: "Apply to BSFAI",
+    discount: "Valley discount", markup: "Peak markup", margin: "Profit margin",
+    reset: "Back to real values", apply: "Apply to BSFAI",
     apply_confirm: "Apply these values to Battery SmartFlow AI? BSFAI will regulate with them.",
     applied: "Applied.",
-    no_apex: "apexcharts-card is not installed or not loaded yet. Please install it via HACS.",
     no_entity: "Entity not found",
     unavailable: "No data: Battery SmartFlow AI is not running or not compatible (see the HA log).",
     mismatch: "Warning: this BSFAI version calculates its thresholds differently. Colours may be off.",
@@ -93,66 +83,74 @@ const TEXT = {
     cost: "Battery energy costs",
     cost_eff: (avg, eff) => `avg. charge price ${avg} ÷ efficiency ${eff}`,
     cost_no_eff: (avg) => `avg. charge price ${avg}, without losses (not enough data yet)`,
-    editor: { entity: "Price traffic light sensor", title: "Title", height: "Height", bsfai_style: "BSFAI style (dark, like the Battery SmartFlow AI dashboard)", show_history: "Show history (what BSFAI did)", show_simulator: "Show simulator", simulation_on: "Simulator switched on when opened", colors: "Colours" },
+    hint_bar: "Click or tap low on the bar: purchase and batteries of this hour", bats_hour: "Batteries in this hour", charged: "charged", discharged: "discharged", pv_hour: "PV in this hour",
+    running: "running", loading: "Loading …", close: "Close",
+    bought: "Bought", rough: "Approximate values from Home Assistant measurements. Not a bill and not proof towards your energy supplier.",
+    where: "Where the purchase went (estimated)", to_house: "into the house", into: (n) => `into ${n}`,
+    where_note: "Estimated from grid, PV and battery power: PV covers the house first, surplus charges the batteries, the grid charges the rest.",
+    values: "Values in kWh", from_bats: "from batteries", error: "Error",
     days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
   },
 };
 
-const CLASS_ORDER = ["b", "l", "m", "h", "p", "x"];
-const LINE_ORDER = ["valley", "effective", "peak", "very_expensive", "very_cheap"];
-const ACT_ORDER = ["c", "d", "i"];
-// Standardfarben; jede laesst sich in der Kartenkonfiguration unter "colors"
-// ueberschreiben (Hex-String oder [r, g, b] aus dem Farbwaehler des Editors).
-const DEFAULT_COLORS = {
-  b: "#15803d", l: "#22c55e", m: "#eab308", h: "#f97316", p: "#ef4444", x: "#991b1b",
-  valley: "#1d4ed8", effective: "#7c3aed", peak: "#334155", very_expensive: "#be123c", very_cheap: "#047857",
-  act_c: "#16a34a", act_d: "#ea580c", act_i: "#94a3b8",
+const PA_CLASS_ORDER = ["b", "l", "m", "h", "p", "x"];
+const PA_LINES = ["valley", "effective", "peak", "very_cheap", "very_expensive"];
+
+// Farbwelten: Wattrio und Neon wie der Wattrio Energy Graph, BSFAI wie das Dashboard von Battery SmartFlow AI.
+// Laden hat die Farbe der Ladeschwelle, Entladen die der Entladeschwelle – so gehören Linie und Verlauf sichtbar zusammen.
+const PA_THEMES = {
+  wattrio: {
+    cls: { b: "#3ee08f", l: "#3ee08f", m: "#7f9bb8", h: "#ff6a3d", p: "#ff6a3d", x: "#ff6a3d" },
+    line: { valley: "#3ee08f", effective: "#ff6a3d", peak: "#cfeaff", very_cheap: "#3ee08f", very_expensive: "#ff6a3d" },
+    act: { c: "#3ee08f", d: "#ff6a3d", i: "rgba(214,236,255,.18)" },
+    bats: ["#e8f4ff", "#ff6b9d", "#8f7dff", "#4dd0e1", "#ffa94d"],
+    bar: "#4db2ff", pv: "#ffd43b", now: "#cfeaff",
+    surf: "#0b2a47", lbl: "#eaf6ff", ax: "rgba(214,236,255,.62)", ax2: "rgba(214,236,255,.75)",
+    grid: "rgba(214,236,255,.08)", hatch: "rgba(214,236,255,.10)", accent: "#4db2ff",
+    card: "radial-gradient(38% 30% at 18% 12%, rgba(255,212,59,.10), transparent 70%)," +
+      "radial-gradient(34% 32% at 10% 62%, rgba(62,224,143,.08), transparent 70%)," +
+      "radial-gradient(60% 50% at 96% 50%, rgba(77,178,255,.10), transparent 70%)," +
+      "linear-gradient(165deg, #0d2a47 0%, #0b3150 45%, #0a2440 100%)",
+    border: "1px solid rgba(160,215,255,.14)", title: "#eaf6ff", radius: "var(--ha-card-border-radius,12px)",
+    shadow: "0 14px 40px rgba(0,10,25,.55), inset 0 1px 0 rgba(255,255,255,.08)", glass: true, glassBars: true,
+  },
+  neon: {
+    cls: { b: "#2ecc71", l: "#2ecc71", m: "#f1c40f", h: "#e74c3c", p: "#e74c3c", x: "#e74c3c" },
+    line: { valley: "#2ecc71", effective: "#e74c3c", peak: "#d0d3d4", very_cheap: "#2ecc71", very_expensive: "#e74c3c" },
+    act: { c: "#2ecc71", d: "#e74c3c", i: "rgba(255,255,255,.14)" },
+    bats: ["#38a3ec", "#e0559a", "#9b6cf0", "#4dd0e1", "#ff9f43"],
+    bar: "#d7ff1f", pv: "#ffffff", now: "#b06ad0",
+    surf: "#1c1c1e", lbl: "#e6e6e6", ax: "#8a8e93", ax2: "#a3a6aa",
+    grid: "rgba(255,255,255,.07)", hatch: "rgba(255,255,255,.10)", accent: "#b06ad0",
+    card: "#1c1c1e", border: "1px solid #2c2e31", title: "#e6e6e6", shadow: "none", radius: "var(--ha-card-border-radius,12px)",
+  },
+  bsfai: {
+    cls: { b: "#25914d", l: "#56cf83", m: "#f0c34e", h: "#e8964a", p: "#f0765b", x: "#c44830" },
+    line: { valley: "#16c4df", effective: "#f4d78b", peak: "#b7c4ce", very_cheap: "#a8e5ba", very_expensive: "#f2aaaa" },
+    act: { c: "#1bb7df", d: "#f0c34e", i: "#3b4046" },
+    bats: ["#e7e9eb", "#f2aaaa", "#a78bfa", "#16c4df", "#e8964a"],
+    bar: "#9fb3c8", pv: "#fff3b0", now: "#dff8ff",
+    surf: "#1b1e21", lbl: "#e7e9eb", ax: "#8b9197", ax2: "#a4a9af",
+    grid: "rgba(255,255,255,.07)", hatch: "rgba(255,255,255,.07)", accent: "#16c4df",
+    card: "#1b1e21", border: "1px solid #34383d", title: "#e7e9eb", shadow: "none", radius: "14px",
+  },
 };
 
-// BSFAI-Stil: Farben aus dem Dashboard von Battery SmartFlow AI (hems-dashboard.js).
-// Ergaenzt ist nur "teuer" (h), damit es zwischen Gelb und Koralle liegt.
-const BSFAI_COLORS = {
-  b: "#25914d", l: "#56cf83", m: "#f0c34e", h: "#e8964a", p: "#f0765b", x: "#c44830",
-  valley: "#16c4df", effective: "#f4d78b", peak: "#b7c4ce", very_expensive: "#f2aaaa", very_cheap: "#a8e5ba",
-  act_c: "#1bb7df", act_d: "#f0c34e", act_i: "#59616a",
-};
-const BSFAI_TEXT = "#e7e9eb";
-
-function palette(bsfai) {
-  return bsfai ? BSFAI_COLORS : DEFAULT_COLORS;
-}
-
-function toHex(value) {
-  if (Array.isArray(value) && value.length === 3) {
-    return "#" + value.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
-  }
-  return typeof value === "string" && value ? value : null;
-}
-
-function fromHex(hex) {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
-  return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : undefined;
-}
-const BAND_MAX = 14; // Band hat den Wert 1, nimmt also 1/14 der Hoehe ein
-const MARKER_COLOR = "#0f172a";
-
-// Anzeige in Untereinheiten, wo das ueblich ist.
-const MINOR_UNIT = { EUR: "ct", CHF: "Rp.", GBP: "p", USD: "¢" };
-
-// BSFAI-KI-Status -> Balkenzeichen
-const AI_STATUS_ACT = {
+const PA_MINOR = { EUR: "ct", CHF: "Rp.", GBP: "p", USD: "¢" };
+const PA_AI_ACT = {
   charge_surplus: "c", price_charge: "c", emergency_charge: "c",
   cover_deficit: "d", expensive_discharge: "d", very_expensive_force: "d",
   standby: "i", manual: "i",
 };
+const PA_SVG = "http://www.w3.org/2000/svg";
 
-function lang(hass) {
+function paLang(hass) {
   const code = ((hass && (hass.locale?.language || hass.language)) || "en").slice(0, 2);
-  return TEXT[code] ? code : "en";
+  return PA_TEXT[code] ? code : "en";
 }
 
-/* Rechenkern - Gegenstueck zu ladder.py */
-function ladder(p, s) {
+/* Rechenkern – Gegenstück zu ladder.py */
+function paLadder(p, s) {
   const n = p.length;
   const total = new Array(n), low = new Array(n), high = new Array(n);
   for (let i = n - 1; i >= 0; i--) {
@@ -199,151 +197,213 @@ function ladder(p, s) {
   return { valley, peak, effective, cls };
 }
 
-function waitForApex(timeoutMs) {
-  if (globalThis.ApexCharts) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(!!globalThis.ApexCharts), timeoutMs);
-    customElements.whenDefined("apexcharts-card").then(() => {
-      clearTimeout(timer);
-      resolve(!!globalThis.ApexCharts);
-    });
-  });
-}
-
 class SmartflowPreisampelCard extends HTMLElement {
-  static getConfigElement() {
-    return document.createElement(EDITOR);
+  static getStubConfig(hass) {
+    const found = Object.keys(hass.states).find((id) => id.startsWith("sensor.") && hass.states[id].attributes
+      && "ladder" in hass.states[id].attributes && "bsfai_version" in hass.states[id].attributes);
+    return { entity: found || "", theme: "wattrio" };
   }
 
-  static getStubConfig(hass) {
-    const found = Object.keys(hass.states).find(
-      (id) => id.startsWith("sensor.") && hass.states[id].attributes && "ladder" in hass.states[id].attributes);
-    return { entity: found || "", show_history: true, show_simulator: true };
+  static getConfigForm() {
+    const de = paLang(document.querySelector("home-assistant")?.hass) === "de";
+    const L = de ? {
+      entity: "Preisampel-Sensor", title: "Titel", theme: "Farbwelt", height: "Höhe (px)",
+      wattrio: "Akkus, Netzbezug und PV aus Wattrio Energiefluss statt aus BSFAI",
+      show_history: "Verlauf anzeigen (was BSFAI getan hat)", show_simulator: "Simulator anzeigen", simulation_on: "Simulator beim Öffnen eingeschaltet",
+      battery_power: "Akku-Leistung (W, + = Entladen)", grid_power: "Netzleistung (W, + = Bezug)", pv_power: "PV-Leistung (W)",
+      second_name: "Name", extra_soc: "Ladestand-Sensor", extra_soc_name: "Name der Linie",
+      own: "Sensoren selbst wählen (leer = wie in BSFAI eingestellt)", second: "Zweiter Akku (Sperr-Sensoren von BSFAI)", extra: "Zusätzliche Ladestand-Linie",
+    } : {
+      entity: "Price traffic light sensor", title: "Title", theme: "Colour scheme", height: "Height (px)",
+      wattrio: "Batteries, grid import and PV from Wattrio Energiefluss instead of BSFAI",
+      show_history: "Show history (what BSFAI did)", show_simulator: "Show simulator", simulation_on: "Simulator switched on when opened",
+      battery_power: "Battery power (W, + = discharging)", grid_power: "Grid power (W, + = import)", pv_power: "PV power (W)",
+      second_name: "Name", extra_soc: "State of charge sensor", extra_soc_name: "Line name",
+      own: "Choose sensors yourself (empty = as set up in BSFAI)", second: "Second battery (BSFAI blocking sensors)", extra: "Additional state of charge line",
+    };
+    return {
+      schema: [
+        { name: "entity", required: true, selector: { entity: { filter: { integration: "smartflow_preisampel", domain: "sensor" } } } },
+        { name: "title", selector: { text: {} } },
+        { type: "grid", name: "", schema: [
+          { name: "theme", selector: { select: { mode: "dropdown", options: [{ value: "wattrio", label: "Wattrio" }, { value: "neon", label: "Neon" }, { value: "bsfai", label: "BSFAI" }] } } },
+          { name: "height", selector: { number: { min: 250, max: 900, step: 10, mode: "box" } } },
+        ] },
+        { name: "show_history", selector: { boolean: {} } },
+        { name: "show_simulator", selector: { boolean: {} } },
+        { name: "simulation_on", selector: { boolean: {} } },
+        { type: "expandable", name: "", title: L.extra, schema: [
+          { name: "extra_soc", selector: { entity: { filter: { domain: "sensor", device_class: "battery" } } } },
+          { name: "extra_soc_name", selector: { text: {} } },
+        ] },
+        { type: "expandable", name: "", title: L.second, schema: [
+          { name: "second_name", selector: { text: {} } },
+        ] },
+        { type: "expandable", name: "", title: L.own, schema: [
+          { name: "battery_power", selector: { entity: { filter: { domain: "sensor", device_class: "power" } } } },
+          { name: "grid_power", selector: { entity: { filter: { domain: "sensor", device_class: "power" } } } },
+          { name: "pv_power", selector: { entity: { filter: { domain: "sensor", device_class: "power" } } } },
+          { name: "wattrio", selector: { boolean: {} } },
+        ] },
+      ],
+      computeLabel: (s) => L[s.name],
+    };
   }
 
   setConfig(config) {
     if (!config || !config.entity) throw new Error("entity required");
-    this._config = { height: 420, show_history: true, show_simulator: true, simulation_on: true, ...config };
+    // Aus 1.x: bsfai_style wählt die Farbwelt BSFAI; eigene Farben (colors) gibt es vorerst nicht mehr
+    if (config && !config.theme && config.bsfai_style) config = { ...config, theme: "bsfai" };
+    this._cfg = { theme: "wattrio", height: 340, simulator_open: true, show_history: true, show_simulator: true, simulation_on: true, wattrio: false, refresh_minutes: 5, ...config };
+    this._T = PA_THEMES[this._cfg.theme] || PA_THEMES.wattrio;
     this._built = false;
-    if (this._hass) this._render();
-  }
-
-  _c(key) {
-    return toHex((this._config.colors || {})[key]) || palette(this._config.bsfai_style)[key];
-  }
-
-  getCardSize() {
-    return Math.ceil((this._config?.height || 420) / 50) + (this._config?.show_simulator ? 4 : 1);
-  }
-
-  getGridOptions() {
-    return { columns: "full", min_columns: 6, rows: "auto" };
+    this._src = null; this._x = null; this._act = null; this._sim = null;
+    this._hidden = new Set(this._cfg.hidden || ["peak", "very_cheap", "very_expensive"]);
+    this._simOpen = this._cfg.simulator_open !== false;
+    if (this._hass) this._init();
   }
 
   set hass(hass) {
-    const first = !this._hass;
     this._hass = hass;
-    if (!this._config) return;
-    if (first || !this._built) { this._render(); return; }
-    // hass kommt bei JEDER Zustandsaenderung im Haus - nur reagieren, wenn
-    // unsere Entity oder einer der BSFAI-Regler sich geaendert hat.
-    const watched = this._watched();
-    const changed = watched.some((id) => hass.states[id] !== this._seen[id]);
-    if (changed) this._update();
+    if (!this._cfg) return;
+    if (!this._built) { this._init(); return; }
+    // hass kommt bei jeder Zustandsänderung im Haus – neu zeichnen nur bei eigenen Werten oder alle 30 s (Jetzt-Linie)
+    if (this._watched().some((id) => hass.states[id] !== this._seen[id]) || Date.now() - (this._lastDraw || 0) > 30000) this._update();
   }
 
+  getCardSize() { return Math.ceil((this._cfg?.height || 360) / 50) + (this._cfg?.show_simulator ? 4 : 1); }
+  getGridOptions() { return { columns: "full", min_columns: 6, rows: "auto" }; }
+
+  connectedCallback() {
+    if (!this._ro) this._ro = new ResizeObserver(() => { clearTimeout(this._rt); this._rt = setTimeout(() => this._update(), 80); });
+    if (this._chartEl) this._ro.observe(this._chartEl);
+    clearInterval(this._timer);
+    this._timer = setInterval(() => this._loadExtra(), (this._cfg?.refresh_minutes || 5) * 60000);
+    if (this._built && this._hass) this._loadExtra();
+    if (!this._outside) this._outside = (ev) => { if (this._svg && this._hideTip && !ev.composedPath().includes(this._svg)) this._hideTip(); };
+    window.addEventListener("click", this._outside, true);
+  }
+  disconnectedCallback() { clearInterval(this._timer); this._ro?.disconnect(); window.removeEventListener("click", this._outside, true); }
+
+  _t() { return PA_TEXT[paLang(this._hass)]; }
+  _loc() { return paLang(this._hass) === "de" ? "de-DE" : "en-GB"; }
+  _tz() { return (this._hass && this._hass.config && this._hass.config.time_zone) || undefined; }
+  _state() { return this._hass.states[this._cfg.entity]; }
+
   _watched() {
-    const ids = [this._config.entity];
-    const ents = this._hass.states[this._config.entity]?.attributes?.entities || {};
-    for (const key of ["valley_factor", "peak_factor", "profit_margin_pct", "very_cheap_price", "very_expensive_threshold"]) {
-      if (ents[key]) ids.push(ents[key]);
-    }
+    const ids = [this._cfg.entity];
+    const ents = this._hass.states[this._cfg.entity]?.attributes?.entities || {};
+    for (const k of ["valley_factor", "peak_factor", "profit_margin_pct", "very_cheap_price", "very_expensive_threshold"]) if (ents[k]) ids.push(ents[k]);
     return ids;
   }
 
-  _t() {
-    return TEXT[lang(this._hass)];
+  // Zweiter Akku, den BSFAI überwacht: BSFAI kennt nur seine Lade- und Entladeleistung (blockiert damit Akku-zu-Akku-Laden).
+  // Ein Ladestand lässt sich in der Karte eintragen.
+  _second() {
+    const e = this._state()?.attributes?.entities || {}, c = this._cfg;
+    const charge = c.second_charge || e.additional_battery_charge || null, discharge = c.second_discharge || e.additional_battery_discharge || null;
+    if (!charge && !discharge) return null;
+    return { charge, discharge, name: c.second_name || this._t().second };
   }
 
-  /* HA uebergibt Konfiguration und hass, BEVOR die Karte im Dokument haengt.
-   * Das Diagramm wird deshalb erst hier angelegt bzw. nachgeholt - ApexCharts
-   * bricht mit "Element not found" ab, wenn sein Container nicht verbunden ist. */
-  connectedCallback() {
-    if (!this._built) return;
-    if (this._chart && this._resizeTarget) this._observe();
-    else this._update();
-    this._startHistoryTimer();
+  _init() {
+    this._build();
+    this._setupSimulator();
+    this._update();
+    this._loadExtra();
   }
 
-  disconnectedCallback() {
-    if (this._ro) { this._ro.disconnect(); this._ro = null; }
-    if (this._historyTimer) { clearInterval(this._historyTimer); this._historyTimer = null; }
-  }
-
-  _startHistoryTimer() {
-    if (!this._config.show_history || this._historyTimer) return;
-    this._historyTimer = setInterval(() => this._loadHistory(), 5 * 60 * 1000);
-  }
-
-  async _render() {
-    const t = this._t();
+  _build() {
+    const T = this._T, t = this._t();
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display: block; }
-        ha-card { display: block; padding: 12px 12px 8px; }
-        /* BSFAI-Stil: immer dunkel, Werte aus dem Dashboard von Battery SmartFlow AI */
-        ha-card.bsfai {
-          --primary-text-color: #e7e9eb; --secondary-text-color: #a4a9af; --divider-color: #34383d;
-          --primary-color: #16c4df; --card-background-color: #1b1e21; --ha-card-background: #1b1e21;
-          --text-primary-color: #dff8ff; --switch-checked-color: #16c4df; --switch-checked-button-color: #16c4df;
-          --switch-checked-track-color: #16c4df;
-          background: #1b1e21; color: #e7e9eb; border: 1px solid #34383d; border-radius: 14px;
-          font-family: Inter, "Segoe UI", sans-serif; padding: 16px 16px 12px;
-        }
-        ha-card.bsfai .title { font-weight: 650; letter-spacing: -.01em; }
-        ha-card.bsfai button { border-radius: 7px; background: #25292d; border-color: #41464b; color: #c4c8cc; }
-        ha-card.bsfai button.primary { background: #153746; border-color: #247b9b; color: #dff8ff; }
-        .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-        .title { font-size: 1.2em; font-weight: 500; }
-        .now { color: var(--secondary-text-color); font-size: .95em; }
-        .now .level { font-weight: 600; white-space: nowrap; }
-        .now .keep { white-space: nowrap; }
-        .warn { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(234,88,12,.12); color: var(--primary-text-color); border-left: 4px solid #ea580c; }
-        .info { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(29,78,216,.10); border-left: 4px solid #1d4ed8; }
-        .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 2px; font-size: .9em; }
-        .legend span { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
-        .legend span.off { opacity: .35; }
-        .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
-        .legend i.line { height: 3px; border-radius: 0; }
-        #chart { width: 100%; min-height: 50px; }
-        .sim { border-top: 1px solid var(--divider-color); margin-top: 6px; padding-top: 8px; max-width: 640px; }
-        .sim-head { display: flex; align-items: center; gap: 10px; font-weight: 500; }
-        .sim-hint { color: var(--secondary-text-color); font-size: .9em; margin: 4px 0 6px; }
-        .sim { container-type: inline-size; }
-        .row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 3fr) auto; gap: 4px 10px; align-items: center; margin: 4px 0; }
-        .row input[type=range] { width: 100%; min-width: 0; margin: 0; accent-color: var(--primary-color); }
-        .row .val { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-        /* Schmal (Handy): Beschriftung und Wert oben, Schieber darunter in voller Breite */
-        @container (max-width: 480px) {
-          .row { grid-template-columns: 1fr auto; margin: 8px 0; }
-          .row input[type=range] { grid-column: 1 / -1; grid-row: 2; }
-        }
-        .buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; flex-wrap: wrap; }
-        button { font: inherit; padding: 6px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); cursor: pointer; }
-        button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-        button:disabled { opacity: .4; cursor: default; }
-        .rows.disabled { opacity: .45; pointer-events: none; }
-        .estimate { margin: 4px 0 8px; }
-        .estimate .big { font-weight: 600; font-variant-numeric: tabular-nums; }
-        .estimate .note { color: var(--secondary-text-color); font-size: .9em; margin-top: 2px; }
-
+        :host { display:block; }
+        ha-card { display:block; background:${T.card}; border:${T.border}; box-shadow:${T.shadow}; border-radius:${T.radius};
+                  padding:14px 14px 10px; color:${T.title}; overflow:visible; container-type:inline-size; }
+        .head { display:flex; justify-content:space-between; align-items:center; gap:6px 12px; margin:0 4px 6px; flex-wrap:wrap; }
+        .nav { display:inline-flex; align-items:center; gap:4px; margin-right:auto; }
+        .nav button { background:transparent; border:1px solid ${T.grid}; color:${T.ax2}; border-radius:6px; font:inherit; font-size:12px; line-height:1; padding:4px 8px; cursor:pointer; }
+        .nav button:hover, .nav button.on { color:${T.lbl}; border-color:${T.ax}; }
+        .head b { font-weight:500; font-size:16px; }
+        .head b.glass { font-weight:700; font-size:clamp(15px, 2.06cqw, 30px); letter-spacing:.08em; line-height:1.15; opacity:.5;
+          background:linear-gradient(180deg, rgba(255,255,255,.95) 0%, rgba(216,239,255,.55) 45%, rgba(168,212,255,.3) 55%, rgba(207,234,255,.6) 100%);
+          -webkit-background-clip:text; background-clip:text; color:transparent;
+          -webkit-text-stroke:.5px rgba(207,234,255,.5); filter:drop-shadow(0 1px 1.5px rgba(0,6,15,.75)); }
+        .nowtxt { color:${T.ax2}; font-size:12px; }
+        .nowtxt .lv { font-weight:600; white-space:nowrap; }
+        .nowtxt .keep { white-space:nowrap; }
+        .msg > div { margin:6px 4px; padding:7px 10px; border-radius:8px; font-size:13px; color:${T.lbl}; }
+        .msg .warn { background:rgba(234,88,12,.14); border-left:3px solid #ea580c; }
+        .msg .info { background:rgba(77,178,255,.12); border-left:3px solid ${T.accent}; }
+        .legend { display:flex; gap:4px 12px; flex-wrap:wrap; color:${T.ax2}; font-size:12px; }
+        .legend span { display:inline-flex; align-items:center; gap:5px; cursor:pointer; user-select:none; }
+        .legend span.off { opacity:.35; }
+        .legend .sep { width:1px; height:12px; background:${T.grid}; cursor:default; }
+        .sw { width:10px; height:10px; border-radius:2px; display:inline-block; box-sizing:border-box; }
+        .sw.ln { height:3px; width:14px; }
+        .sw.dash { height:0; width:14px; border-top:2px dashed; border-radius:0; }
+        .chart { position:relative; width:100%; }
+        .chart.wait { opacity:.55; }
+        svg { display:block; width:100%; overflow:visible; font-family:inherit; }
+        .ax { fill:${T.ax}; font-size:11px; font-variant-numeric:tabular-nums; }
+        .lbl { font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
+        .tip { position:absolute; pointer-events:none; background:rgba(16,18,22,.96); border:1px solid rgba(255,255,255,.16); border-radius:8px;
+               padding:8px 10px; font-size:12px; color:#eee; min-width:200px; max-width:300px; display:none; z-index:5; box-shadow:0 6px 20px rgba(0,0,0,.45); }
+        .tip .t { color:#aab; margin-bottom:4px; }
+        ${T.glas ? `.tip, .pop { background:rgba(11,42,71,.62) !important; backdrop-filter:blur(12px) saturate(1.3); -webkit-backdrop-filter:blur(12px) saturate(1.3);
+          border:1px solid rgba(191,230,255,.28) !important; box-shadow:0 10px 30px rgba(0,8,20,.55), inset 0 1px 0 rgba(255,255,255,.18) !important; border-radius:12px !important; }
+          .tip .t, .tip .n { color:rgba(214,236,255,.7) !important; } .tip .r i { color:rgba(214,236,255,.82) !important; }
+          .sim button { background:linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.03)); border-color:rgba(191,230,255,.25); box-shadow:inset 0 1px 0 rgba(255,255,255,.15); }
+          .nav button { background:linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.02)); border-color:rgba(191,230,255,.22); box-shadow:inset 0 1px 0 rgba(255,255,255,.12); }` : ""}
+        .tip .r { display:flex; justify-content:space-between; gap:14px; }
+        .tip .r i { font-style:normal; display:inline-flex; align-items:center; gap:6px; color:#bbc; }
+        .tip .r b { font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; }
+        .tip .r.hl b, .tip .r.hl i { color:#fff; font-weight:600; }
+        .tip .s { border-top:1px solid rgba(255,255,255,.14); margin-top:5px; padding-top:5px; }
+        .tip .n { color:#99a; font-size:11px; }
+        .pop { position:absolute; top:6px; width:300px; max-width:calc(100% - 12px); max-height:calc(100% - 12px); overflow:auto; z-index:6;
+               background:${T.surf}; border:1px solid ${T.bar}; border-radius:10px; padding:10px 12px; box-shadow:0 10px 30px rgba(0,0,0,.5);
+               color:${T.lbl}; font-size:12px; }
+        .pop .ph { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:2px; }
+        .pop .ph b { font-size:13px; font-weight:600; }
+        .pop button { background:none; border:0; color:${T.ax2}; font-size:18px; line-height:1; cursor:pointer; padding:0 2px; }
+        .pop .ps { color:${T.ax2}; margin-bottom:8px; }
+        .pop .ps.buy { color:${T.lbl}; font-size:13px; margin-bottom:4px; }
+        .pop .ps.buy b { font-weight:600; }
+        .pop .row { display:grid; grid-template-columns: minmax(0,1fr) 70px 58px; gap:8px; align-items:center; padding:2px 0; }
+        .pop .row.child { padding-left:12px; color:${T.ax2}; }
+        .pop .row span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .pop .row i { display:block; height:6px; border-radius:3px; background:${T.bar}; opacity:.85; }
+        .pop .row.rest i { background:${T.ax}; }
+        .pop .row b { text-align:right; font-weight:500; font-variant-numeric:tabular-nums; }
+        .pop .row.bat { grid-template-columns: minmax(0,1fr) 56px 82px; }
+        .pop .row .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:0; opacity:1; }
+        .pop .sec { color:${T.ax2}; margin:8px 0 2px; border-top:1px solid ${T.grid}; padding-top:6px; }
+        .pop .note { color:${T.ax2}; margin-top:6px; }
+        .pop .note.warn { margin:0 0 6px; font-size:11px; font-style:italic; }
+        .sim { border-top:1px solid ${T.grid}; margin:6px 4px 0; padding-top:8px; max-width:680px; color:${T.lbl}; font-size:13px; container-type:inline-size;
+               --switch-checked-color:${T.accent}; --switch-checked-button-color:${T.accent}; --switch-checked-track-color:${T.accent}; }
+        .sim-head { display:flex; align-items:center; gap:10px; font-weight:500; }
+        .sim-hint { color:${T.ax2}; font-size:12px; margin:4px 0 6px; }
+        .row2 { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,3fr) auto; gap:4px 10px; align-items:center; margin:4px 0; }
+        .row2 input[type=range] { width:100%; min-width:0; margin:0; accent-color:${T.accent}; }
+        .row2 .val { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; color:${T.ax2}; }
+        @container (max-width: 480px) { .row2 { grid-template-columns:1fr auto; margin:8px 0; } .row2 input[type=range] { grid-column:1 / -1; grid-row:2; } }
+        .rows.disabled { opacity:.45; pointer-events:none; }
+        .buttons { display:flex; gap:8px; justify-content:flex-end; margin-top:8px; flex-wrap:wrap; }
+        .sim button { font:inherit; font-size:12px; padding:5px 12px; border-radius:7px; border:1px solid ${T.grid}; background:rgba(255,255,255,.04); color:${T.ax2}; cursor:pointer; }
+        .sim button:hover:not(:disabled) { color:${T.lbl}; border-color:${T.ax}; }
+        .sim button.primary { border-color:${T.accent}; color:${T.lbl}; background:${T.accent}22; }
+        .sim button:disabled { opacity:.35; cursor:default; }
+        .estimate { margin:4px 0 8px; color:${T.ax2}; }
+        .estimate .big { font-weight:600; color:${T.lbl}; font-variant-numeric:tabular-nums; }
+        .estimate .note { font-size:12px; margin-top:2px; }
       </style>
-      <ha-card class="${this._config.bsfai_style ? "bsfai" : ""}">
-        <div class="head"><div class="title"></div><div class="now"></div></div>
+      <ha-card>
+        <div class="head"><b${T.glass ? ' class="glass"' : ""}></b><div class="nowtxt"></div><div class="nav"><button class="simbtn" hidden>${t.simulation} ▾</button></div><div class="legend"></div></div>
         <div class="msg"></div>
-        <div class="legend"></div>
-        <div id="chart"></div>
+        <div class="chart"><div class="ax" style="padding:40px 12px;text-align:center;color:${T.ax2}">${t.loading}</div></div>
         <div class="sim" hidden>
           <div class="sim-head"><ha-switch class="sim-switch"></ha-switch><span>${t.simulation}</span></div>
           <div class="sim-hint">${t.sim_hint}</div>
@@ -356,22 +416,11 @@ class SmartflowPreisampelCard extends HTMLElement {
           </div>
         </div>
       </ha-card>`;
-    this._built = true;
-    this._chart = null;
+    this.shadowRoot.querySelector(".head b").textContent = this._cfg.title ?? t.title;
+    this._chartEl = this.shadowRoot.querySelector(".chart");
+    if (this._ro) this._ro.observe(this._chartEl);
     this._seen = {};
-    this._hidden = new Set();
-    this._sim = null;
-    this._act = null;
-    this.shadowRoot.querySelector(".title").textContent = this._config.title ?? t.title;
-
-    const ok = await waitForApex(10000);
-    if (!ok) { this._message(t.no_apex, "warn"); return; }
-    this._setupSimulator();
-    this._update();
-    if (this._config.show_history) {
-      this._loadHistory();
-      if (this.isConnected) this._startHistoryTimer();
-    }
+    this._built = true;
   }
 
   _message(text, kind) {
@@ -380,42 +429,27 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (text) box.firstChild.textContent = text;
   }
 
-  _state() {
-    return this._hass.states[this._config.entity];
-  }
-
   _unit(currency) {
-    const minor = MINOR_UNIT[currency];
-    return minor ? { label: `${minor}/kWh`, factor: 100, digits: 1 } : { label: `${currency}/kWh`, factor: 1, digits: 3 };
+    const minor = PA_MINOR[currency];
+    return minor ? { label: `${minor}/kWh`, short: minor, factor: 100, digits: 1 } : { label: `${currency}/kWh`, short: currency, factor: 1, digits: 3 };
   }
 
   /* Die sichtbare Leiter: echt oder simuliert */
   _view() {
-    const st = this._state();
-    const L = st?.attributes?.ladder;
+    const L = this._state()?.attributes?.ladder;
     if (!L || !L.n) return null;
     const unit = this._unit(L.currency);
-    let v = { p: L.p, valley: L.valley, peak: L.peak, effective: L.effective, cls: L.cls,
-      very_cheap: L.very_cheap, very_expensive: L.very_expensive, sim: false };
+    let v = { p: L.p, valley: L.valley, peak: L.peak, effective: L.effective, cls: L.cls, very_cheap: L.very_cheap, very_expensive: L.very_expensive, sim: false };
     if (this._sim && this._sim.on) {
       const s = {
-        valley_factor: 1 - this._sim.discount / 100,
-        peak_factor: 1 + this._sim.markup / 100,
-        margin_pct: this._sim.margin,
-        very_cheap: this._sim.very_cheap,
-        very_expensive: this._sim.very_expensive ?? 0,
-        expensive_threshold: L.expensive_threshold,
-        avg_charge_price: L.avg_charge_price,
-        feed_in: L.feed_in,
+        valley_factor: 1 - this._sim.discount / 100, peak_factor: 1 + this._sim.markup / 100, margin_pct: this._sim.margin,
+        very_cheap: this._sim.very_cheap, very_expensive: this._sim.very_expensive ?? 0,
+        expensive_threshold: L.expensive_threshold, avg_charge_price: L.avg_charge_price, feed_in: L.feed_in,
       };
-      v = { p: L.p, ...ladder(L.p, s), very_cheap: s.very_cheap, very_expensive: s.very_expensive,
-        sim: !!this._sim.touched };
+      v = { p: L.p, ...paLadder(L.p, s), very_cheap: s.very_cheap, very_expensive: s.very_expensive, sim: !!this._sim.touched };
     }
-    const t0 = Date.parse(L.start);
-    const step = (L.step_min || 15) * 60000;
+    const t0 = Date.parse(L.start), step = (L.step_min || 15) * 60000;
     const nowIndex = Math.min(L.n - 1, Math.max(-1, Math.floor((Date.now() - t0) / step)));
-    // Was eine kWh AUS dem Akku gekostet hat: Ladepreis geteilt durch den
-    // gemessenen Wirkungsgrad. Ohne Wirkungsgrad bleibt es beim Ladepreis.
     const avg = typeof L.avg_charge_price === "number" ? L.avg_charge_price : null;
     const eff = typeof L.efficiency === "number" && L.efficiency > 0 ? L.efficiency : null;
     const costOut = avg === null ? null : avg / (eff || 1);
@@ -423,75 +457,760 @@ class SmartflowPreisampelCard extends HTMLElement {
   }
 
   _update() {
-    if (!this._built || !globalThis.ApexCharts) return;
-    const t = this._t();
-    const st = this._state();
+    if (!this._built || !this._hass) return;
+    const t = this._t(), st = this._state();
     for (const id of this._watched()) this._seen[id] = this._hass.states[id];
-    if (!st) { this._message(`${t.no_entity}: ${this._config.entity}`, "warn"); return; }
+    if (!st) { this._message(`${t.no_entity}: ${this._cfg.entity}`, "warn"); return; }
     if (st.state === "unavailable" || !st.attributes?.ladder) { this._message(t.unavailable, "warn"); return; }
     const V = this._view();
     if (!V) { this._message(t.no_prices, "info"); return; }
-    const selftest = st.attributes.selftest || {};
-    this._message(selftest.status === "mismatch" ? t.mismatch : "", "warn");
+    if (!this._applied) this._message((st.attributes.selftest || {}).status === "mismatch" ? t.mismatch : "", "warn");
     this._syncSimulatorFromReal(false);
-    // Nach "Uebernehmen" meldet HA die neuen Reglerwerte etwas spaeter - erst
-    // dann sind Schieber und echte Werte gleich und die Knoepfe gehen aus.
     if (this._sim) this._markDirty();
     this._V = V;
-
-    const nowCls = V.nowIndex >= 0 ? V.cls[V.nowIndex] : null;
-    // "jetzt:" bleibt gedeckt, Stufe und Preis tragen die Farbe der Stufe
-    // (dieselbe wie im Diagramm, eigene Farben eingeschlossen).
-    const nowText = this.shadowRoot.querySelector(".now");
-    nowText.textContent = "";
-    if (nowCls) {
-      const level = document.createElement("span");
-      level.className = "level";
-      level.style.color = this._c(nowCls);
-      level.textContent = `${t.classes[nowCls]} · ${this._fmt(V.p[V.nowIndex], V.unit)}`;
-      const parts = [`${t.now}: `, level];
-      if (V.costOut !== null) {
-        const m = V.p[V.nowIndex] - V.costOut;
-        const value = document.createElement("span");
-        value.className = "level";
-        value.style.color = this._marginColor(m);
-        value.textContent = this._fmtSigned(m, V.unit);
-        const margin = document.createElement("span");
-        margin.className = "keep";
-        margin.append(`${t.margin_now} `, value);
-        parts.push(" · ", margin);
-      }
-      if (V.sim) parts.push(` · ${t.simulation}`);
-      nowText.append(...parts);
-    }
-
+    this._nowText(V);
     this._renderEstimate(V);
+    this._renderLegend(V);
+    this._draw(V);
+  }
 
-    const { series, meta } = this._series(V);
-    this._meta = meta;
-    this._legend(V, meta);
-    if (!this.isConnected) return; // Diagramm kommt in connectedCallback
-    if (!this._chart) this._create(series, V);
-    else {
-      this._chart.updateOptions(this._dynamicOptions(V, meta), false, false, false);
-      this._chart.updateSeries(series, false);
+  _nowText(V) {
+    const t = this._t(), T = this._T, box = this.shadowRoot.querySelector(".nowtxt");
+    box.textContent = "";
+    if (V.nowIndex < 0) return;
+    const k = V.cls[V.nowIndex];
+    const lv = document.createElement("span"); lv.className = "lv"; lv.style.color = T.cls[k];
+    lv.textContent = `${t.classes[k]} · ${this._fmtP(V.p[V.nowIndex], V.unit)}`;
+    const parts = [`${t.now}: `, lv];
+    if (V.costOut !== null) {
+      const m = V.p[V.nowIndex] - V.costOut;
+      const val = document.createElement("span"); val.className = "lv"; val.style.color = m >= 0 ? T.cls.l : T.cls.p;
+      val.textContent = this._fmtSigned(m, V.unit);
+      const keep = document.createElement("span"); keep.className = "keep"; keep.append(`${t.margin_now} `, val);
+      parts.push(" · ", keep);
     }
+    if (V.sim) parts.push(` · ${t.simulation}`);
+    box.append(...parts);
   }
 
-  _fmtSigned(value, unit) {
-    const text = this._fmt(Math.abs(value), unit);
-    return value >= 0 ? `+${text}` : `−${text}`;
+  // ---------- Legende (antippbar: blendet aus und ein) ----------
+  _renderLegend(V) {
+    const T = this._T, t = this._t(), box = this.shadowRoot.querySelector(".legend");
+    const items = [];
+    const counts = {};
+    for (const k of V.cls) counts[k] = (counts[k] || 0) + 1;
+    const groups = [];
+    PA_CLASS_ORDER.forEach((k) => {
+      if (!counts[k]) return;
+      const gr = groups.find((x) => x.c === T.cls[k]);
+      if (gr) gr.names.push(t.classes[k]); else groups.push({ c: T.cls[k], names: [t.classes[k]] });
+    });
+    groups.forEach((gr) => items.push({ key: "col_" + gr.c, sw: `<i class="sw" style="background:${gr.c}"></i>`, label: gr.names.join(" · ") }));
+    items.push(null);
+    for (const k of PA_LINES) {
+      if ((k === "very_cheap" || k === "very_expensive") && !(V[k] > 0)) continue;
+      items.push({ key: k, sw: `<i class="sw dash" style="border-color:${T.line[k]}"></i>`, label: t.short[k], title: t[k] });
+    }
+    if (this._cfg.show_history && this._act) {
+      items.push(null);
+      const ks = ["c", "d", "i"].filter((k) => this._act.states.includes(k));
+      if (ks.length) items.push({ key: "act", sw: `<span style="font-weight:600;color:${T.lbl}">${t.did}</span>` + ks.map((k) => `<i class="sw" style="background:${T.act[k]};margin-left:4px"></i>${t.act[k]}`).join(" "), label: "" });
+    }
+    const src = this._src;
+    if (src && this._x) {
+      if (src.batteries.length || src.grid || src.pv) items.push(null);
+      src.batteries.forEach((b, i) => items.push({ key: "bat" + i, sw: `<i class="sw ln" style="background:${T.bats[i % T.bats.length]}"></i>`, label: b.name }));
+      if (src.grid) items.push({ key: "grid", sw: `<i class="sw" style="border:1.6px solid ${T.bar}"></i>`, label: t.grid });
+      if (src.pv) items.push({ key: "pv", sw: `<i class="sw" style="background:${T.pv}55;border-top:2px solid ${T.pv}"></i>`, label: t.pv });
+    }
+    const sig = JSON.stringify(items.map((x) => x && x.key + x.label + (this._hidden.has(x.key) ? 0 : 1)));
+    if (sig === this._legendSig) return;
+    this._legendSig = sig;
+    box.innerHTML = "";
+    items.forEach((it, i) => {
+      if (!it) return;
+      const el = document.createElement("span");
+      if (this._hidden.has(it.key)) el.classList.add("off");
+      el.innerHTML = it.sw;
+      if (it.title) el.title = it.title;
+      el.appendChild(document.createTextNode(it.label));
+      el.addEventListener("click", () => { if (this._hidden.has(it.key)) this._hidden.delete(it.key); else this._hidden.add(it.key); this._update(); });
+      box.appendChild(el);
+    });
   }
 
-  /* Ersparnis je kWh ueber der Entladeschwelle: Mittel von Preis - Kosten der
-   * kWh aus dem Akku ueber alle kommenden Viertelstunden, in denen der Preis
-   * die Entladeschwelle erreicht - dazu, wie viele Stunden das sind. Hoehere
-   * Schwelle = mehr je kWh, aber in weniger Stunden. */
+  // ---------- Wattrio: Akkus, PV, Netzbezug, Verbraucher ----------
+  async _resolve() {
+    const hass = this._hass, t = this._t();
+    const r = { batteries: [], pv: null, grid_import: null, grid_power: null, grid: null, wattrio: null };
+    if (this._cfg.wattrio === true) {
+      try {
+        const msg = { type: "energiefluss/config" };
+        if (this._cfg.wattrio_entry_id) msg.entry_id = this._cfg.wattrio_entry_id;
+        const inst = (await hass.callWS(msg)).instance || {};
+        r.wattrio = inst.title || "Wattrio";
+        r.batteries = (inst.batteries || []).filter((b) => b.soc).map((b) => ({ entity: b.soc, name: b.name, power: b.power || null }));
+        r.pv = inst.entities && inst.entities.solar_power ? [inst.entities.solar_power] : null;
+        r.grid_import = (inst.grid && inst.grid.import_today) || null;
+      } catch (e) { /* Wattrio nicht installiert: nur BSFAI */ }
+    }
+    // Standard: alles aus BSFAI. Der Akku, den BSFAI steuert (Ladestand und AC-Leistung, + = Entladen wie in BSFAI),
+    // Netzleistung und PV-Leistung wie in BSFAI eingestellt. Akku 2 kommt als eigener Streifen dazu.
+    const ents = this._state()?.attributes?.entities || {}, c = this._cfg;
+    const fn = (e) => (e && hass.states[e] && hass.states[e].attributes.friendly_name) || null;
+    if (!r.wattrio) {
+      if (ents.soc) {
+        const nm = c.battery_name || (fn(ents.soc) || "").replace(/[\s_-]*(soc|ladezustand|state of charge|ladestand)\s*$/i, "").replace(/_/g, " ").trim() || t.bsfai_soc;
+        r.batteries = [{ entity: ents.soc, name: nm, power: c.battery_power || ents.battery_power || null, sign: -1 }];
+      }
+      // Netz wie in BSFAI: Netzleistungen mit Vorzeichen (+ Bezug, Summe) oder eigene Bezugssensoren.
+      // Mehrere Sensoren (Energiebereiche in BSFAI 6) werden addiert.
+      const list = (v) => [].concat(v || []).filter((x) => typeof x === "string" && x);
+      const gp = list(c.grid_power).length ? list(c.grid_power) : list(ents.grid_power);
+      r.grid_power = gp.length ? gp : list(ents.grid_import).length ? list(ents.grid_import) : null;
+      r.grid_signed = gp.length > 0;
+      const pv = list(c.pv_power).length ? list(c.pv_power) : list(ents.pv);
+      r.pv = pv.length ? pv : null;
+    }
+    // Zusätzliche Ladestand-Linien, die der Nutzer selbst einträgt (Editor: ein Sensor; YAML: soc_lines als Liste)
+    const extras = [].concat(c.soc_lines || []).map((x) => (typeof x === "string" ? { entity: x } : x)).filter((x) => x && x.entity);
+    const ex = c.extra_soc || c.second_soc;
+    if (ex && !extras.some((x) => x.entity === ex)) extras.push({ entity: ex, name: c.extra_soc_name || c.second_name });
+    for (const x of extras) if (!r.batteries.some((b) => b.entity === x.entity)) r.batteries.push({ entity: x.entity, name: x.name || null, power: null });
+    r.grid = r.grid_import || r.grid_power;
+    r.batteries.forEach((b) => { b.name = b.name || fn(b.entity) || b.entity; b.sign = b.sign || 1; });
+    return r;
+  }
+
+  async _loadExtra() {
+    if (this._loadingX || !this._hass || !this._built) return;
+    const st = this._state(), L = st?.attributes?.ladder;
+    if (!L || !L.n) return;
+    this._loadingX = true;
+    try {
+      const hass = this._hass, ents = st.attributes.entities || {};
+      const t0 = Date.parse(L.start) / 1000, now = Date.now() / 1000, step = (L.step_min || 15) * 60;
+      const iso = (s) => new Date(s * 1000).toISOString();
+      const rng = { start_time: iso(t0), end_time: iso(now) };
+      const src = this._src || (this._src = await this._resolve());
+      const bsfaiIds = this._cfg.show_history ? [ents.ai_status, ents.decision_reason, ents.soc].filter(Boolean) : [];
+      const hid = [...new Set(bsfaiIds.concat(src.batteries.map((b) => b.entity)))];
+      const b2 = this._cfg.show_history ? this._second() : null;
+      const b2ids = b2 ? [b2.charge, b2.discharge].filter(Boolean) : [];
+      const [hi, gs, pvs, s2] = await Promise.all([
+        hid.length ? hass.callWS({ type: "history/history_during_period", start_time: iso(t0 - 6 * 3600), end_time: rng.end_time, entity_ids: hid,
+          minimal_response: true, no_attributes: true, significant_changes_only: false }).catch(() => ({})) : {},
+        src.grid_import ? hass.callWS({ type: "recorder/statistics_during_period", ...rng, statistic_ids: [src.grid_import], period: "hour", types: ["change", "state"] }).catch(() => ({}))
+          : src.grid_power ? hass.callWS({ type: "recorder/statistics_during_period", start_time: iso(Math.floor(t0 / 3600) * 3600), end_time: rng.end_time, statistic_ids: src.grid_power, period: "5minute", types: ["mean"] }).catch(() => ({})) : {},
+        src.pv ? this._loadPv(src.pv, rng) : [],
+        b2ids.length ? hass.callWS({ type: "recorder/statistics_during_period", ...rng, statistic_ids: b2ids, period: "5minute", types: ["mean"] }).catch(() => ({})) : {},
+      ]);
+      const pts = (id) => ((hi && hi[id]) || []).map((e) => ({ t: e.lu != null ? e.lu : Date.parse(e.last_updated) / 1000, s: e.s != null ? e.s : e.state })).filter((p) => isFinite(p.t));
+      const series = {};
+      for (const b of src.batteries) series[b.entity] = pts(b.entity).map((p) => [p.t, parseFloat(p.s)]);
+      if (src.pv) series.__pv = pvs;
+      const toSec = (x) => { const n = typeof x === "number" ? x : Date.parse(x); return n > 1e11 ? n / 1000 : n; };
+      let BZ;
+      if (src.grid_import) BZ = ((gs && gs[src.grid_import]) || []).map((q) => ({ t: toSec(q.start), v: q.change != null ? Math.max(0, q.change) : null, state: q.state }))
+        .filter((b) => b.v != null && b.t >= t0);
+      else {
+        // Bezug je Stunde aus der Netzleistung: Sensoren je 5 Minuten addieren, dann nur der positive Teil
+        // (Einspeisung zählt nicht dagegen)
+        const net = new Map(), hours = new Map();
+        for (const id of src.grid_power || []) {
+          const kw = this._kw(id);
+          for (const q of (gs && gs[id]) || []) {
+            if (q.mean == null) continue;
+            const t5 = toSec(q.start);
+            net.set(t5, (net.get(t5) || 0) + q.mean * kw);
+          }
+        }
+        for (const [t5, v] of net) {
+          const h = Math.floor(t5 / 3600) * 3600;
+          hours.set(h, (hours.get(h) || 0) + Math.max(0, v) / 12);
+        }
+        BZ = [...hours].sort((a, z) => a[0] - z[0]).map(([h, v]) => ({ t: h, v, partial: h + 3600 > now })).filter((b) => b.t + 3600 > t0);
+      }
+      this._x = { series, BZ };
+      // Verlauf: was BSFAI je Viertelstunde getan hat (Zustand zur Mitte des Abschnitts)
+      if (ents.ai_status && this._cfg.show_history) {
+        const status = pts(ents.ai_status), reason = ents.decision_reason ? pts(ents.decision_reason) : [], soc = ents.soc ? pts(ents.soc) : [];
+        const rs = ents.decision_reason && hass.states[ents.decision_reason];
+        const label = (raw) => {
+          if (!raw || raw === "unknown" || raw === "unavailable") return "";
+          try { return rs && hass.formatEntityState ? hass.formatEntityState(rs, raw) : raw; } catch (e) { return raw; }
+        };
+        const at = (list, when) => { let f = null; for (const p of list) { if (p.t <= when) f = p; else break; } return f; };
+        const states = [], reasons = [], socs = [];
+        for (let i = 0; i < L.n; i++) {
+          const mid = t0 + i * step + step / 2;
+          if (mid > now) { states.push(null); reasons.push(""); socs.push(null); continue; }
+          const s = at(status, mid); states.push(s ? (PA_AI_ACT[s.s] || "-") : "-");
+          const r = at(reason, mid); reasons.push(r ? label(r.s) : "");
+          const c = at(soc, mid); const v = c ? parseFloat(c.s) : NaN; socs.push(isNaN(v) ? null : v);
+        }
+        this._act = { states, reasons, soc: socs };
+      }
+      // Akku 2 je Viertelstunde: mittlere Lade- und Entladeleistung aus der 5-Minuten-Statistik
+      this._act2 = null;
+      if (b2ids.length) {
+        const per = (id) => {
+          const out = new Array(L.n).fill(null), cnt = new Array(L.n).fill(0);
+          if (!id) return out;
+          const k = this._kw(id) * 1000;
+          for (const q of (s2 && s2[id]) || []) {
+            const st0 = toSec(q.start), i = Math.floor((st0 - t0) / step);
+            if (i < 0 || i >= L.n || q.mean == null) continue;
+            out[i] = (out[i] || 0) + Math.max(0, q.mean) * k; cnt[i] += 1;
+          }
+          return out.map((v, i) => (cnt[i] ? v / cnt[i] : null));
+        };
+        const ch = per(b2.charge), dis = per(b2.discharge);
+        const states = ch.map((c, i) => (c == null && dis[i] == null ? null : (c || 0) >= 50 && (c || 0) >= (dis[i] || 0) ? "c" : (dis[i] || 0) >= 50 ? "d" : "i"));
+        if (states.some((x) => x)) this._act2 = { name: b2.name, states, ch, dis };
+      }
+    } catch (e) {
+      console.warn("smartflow-preisampel:", e);
+    }
+    this._loadingX = false;
+    this._update();
+  }
+
+  // PV in kW, mehrere Sensoren addiert (5-Minuten-Statistik; ohne Statistik der Verlauf eines einzelnen Sensors)
+  async _loadPv(ids, rng) {
+    const hass = this._hass, toSec = (x) => { const n = typeof x === "number" ? x : Date.parse(x); return n > 1e11 ? n / 1000 : n; };
+    const sum = new Map();
+    try {
+      const st = await hass.callWS({ type: "recorder/statistics_during_period", ...rng, statistic_ids: ids, period: "5minute", types: ["mean"] });
+      for (const id of ids) {
+        const kw = this._kw(id);
+        for (const q of (st && st[id]) || []) if (q.mean != null && isFinite(q.mean)) { const t = toSec(q.start) + 150; sum.set(t, (sum.get(t) || 0) + q.mean * kw); }
+      }
+    } catch (e) { /* ohne Statistik */ }
+    if (!sum.size && ids.length === 1) {
+      try {
+        const id = ids[0], kw = this._kw(id);
+        const hi = await hass.callWS({ type: "history/history_during_period", ...rng, entity_ids: [id], minimal_response: true, no_attributes: true });
+        return ((hi && hi[id]) || []).map((e) => [e.lu != null ? e.lu : Date.parse(e.last_updated) / 1000, parseFloat(e.s != null ? e.s : e.state) * kw]).filter((x) => isFinite(x[0]));
+      } catch (e) { return []; }
+    }
+    const out = [...sum].sort((a, z) => a[0] - z[0]);
+    const cur = this._pvNow(ids);
+    if (cur != null) out.push([Date.now() / 1000, cur]);
+    return out;
+  }
+  _pvNow(ids) {
+    let v = 0, any = false;
+    for (const id of ids || []) { const x = this._stateNum(id); if (x != null) { v += x * this._kw(id); any = true; } }
+    return any ? v : null;
+  }
+  _stateNum(id) { const s = this._hass && this._hass.states[id]; const v = s ? parseFloat(s.state) : NaN; return isFinite(v) ? v : null; }
+  _kw(id) { const u = this._hass.states[id]?.attributes.unit_of_measurement; return u === "kW" ? 1 : u === "MW" ? 1000 : 0.001; }
+
+  // ---------- Zeichnen ----------
+  _draw(V) {
+    const host = this._chartEl;
+    if (!host) return;
+    const W = host.clientWidth;
+    if (!W) return;
+    this._lastDraw = Date.now();
+    const T = this._T, c = this._cfg, t = this._t(), tz = this._tz(), loc = this._loc();
+    const vis = (k) => !this._hidden.has(k);
+    const step = V.step / 1000, t0 = V.t0 / 1000, t1 = t0 + V.n * step, now = Date.now() / 1000, f = V.unit.factor;
+    const src = this._src, XD = this._x;
+    const act = c.show_history && this._act && vis("act") ? this._act : null;
+    const bats = src && XD ? src.batteries : [];
+    const act2 = c.show_history && this._act2 && vis("act") ? this._act2 : null;
+    const H = c.height, stripH = c.show_history && this._act ? (this._act2 ? 26 : 17) : 0;
+    // linker Rand: Platz für den Namen von Akku 2 am Verlaufsstreifen (bis 12 Zeichen)
+    const lab2 = stripH && this._act2 ? Math.min(12, this._act2.name.length) : 0;
+    const x0 = 44 + Math.max(0, lab2 - 7) * 5, x1 = W - (bats.length ? 40 : 10), y0 = 18, y1 = H - 26 - stripH;
+    const X = (s) => x0 + (s - t0) / (t1 - t0) * (x1 - x0);
+    const slotT = (i) => t0 + i * step;
+
+    // Preisachse über Preise und sichtbare Schwellen
+    const all = V.p.map((v) => v * f);
+    for (const k of ["valley", "effective", "peak"]) if (vis(k)) V[k].forEach((v) => all.push(v * f));
+    for (const k of ["very_cheap", "very_expensive"]) if (vis(k) && V[k] > 0) all.push(V[k] * f);
+    const hi = Math.max(...all), lo = Math.min(0, ...all);
+    const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    const pStep = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
+    const pMax = Math.ceil(hi / pStep) * pStep + (hi % pStep === 0 ? pStep * 0.25 : 0), pMin = Math.floor(lo / pStep) * pStep;
+    const Yp = (v) => y1 - (v * f - pMin) / (pMax - pMin) * (y1 - y0);
+    const Ys = (v) => y1 - v / 100 * (y1 - y0);
+
+    // Wattrio-Reihen im 5-Minuten-Raster
+    const sample = (id) => {
+      const arr = (XD && XD.series[id]) || [], out = [];
+      let i = 0, cur = null;
+      for (let s = t0; s <= now; s += 300) {
+        while (i < arr.length && arr[i][0] <= s) { if (isFinite(arr[i][1])) cur = arr[i][1]; i++; }
+        out.push({ t: s, v: cur });
+      }
+      const lv = id === "__pv" ? this._pvNow(src && src.pv) : this._stateNum(id);
+      out.push({ t: now, v: lv != null ? lv : cur });
+      return out;
+    };
+    const SOC = bats.map((b) => sample(b.entity));
+    const PV = src && src.pv && XD ? sample("__pv").map((p) => ({ t: p.t, v: p.v == null ? null : Math.max(0, p.v) })) : [];
+    const BZx = XD ? XD.BZ.slice() : [];
+    if (src && src.grid_import && BZx.length) {
+      const last = BZx[BZx.length - 1], cur = this._stateNum(src.grid_import), h0 = last.t + 3600;
+      if (cur != null && last.state != null && now >= h0 && now < h0 + 3600) BZx.push({ t: h0, v: cur >= last.state ? cur - last.state : cur, partial: true });
+    }
+    const eMax = Math.max(1, ...BZx.map((b) => b.v), ...PV.map((p) => p.v || 0));
+    const Yb = (v) => y1 - v / eMax * (y1 - y0) * 0.3;
+
+    host.innerHTML = "";
+    const svg = this._el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, host);
+    const uid = "pa" + Math.random().toString(36).slice(2, 8);
+    const defs = this._el("defs", {}, svg);
+    for (const k of PA_CLASS_ORDER) {
+      const gr = this._el("linearGradient", { id: `${uid}-${k}`, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+      this._el("stop", { offset: "0", "stop-color": T.cls[k], "stop-opacity": 0.55 }, gr);
+      this._el("stop", { offset: "1", "stop-color": T.cls[k], "stop-opacity": 0.08 }, gr);
+    }
+    const pat = this._el("pattern", { id: `${uid}-hatch`, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
+    this._el("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: T.hatch, "stroke-width": 2 }, pat);
+    if (T.glas || T.glassBars) {
+      const lg = (id, stops, o = {}) => { const e = this._el("linearGradient", { id: `${uid}-${id}`, x1: 0, y1: 0, x2: o.x2 ?? 0, y2: o.y2 ?? 1 }, defs); stops.forEach(([off, c, op]) => this._el("stop", { offset: off, "stop-color": c, "stop-opacity": op }, e)); };
+      lg("slab", [["0", "#ffffff", 0.16], ["0.5", "#ffffff", 0.05], ["1", "#ffffff", 0.03]]);
+      lg("sheen", [["0", "#ffffff", 0.26], ["1", "#ffffff", 0]]);
+      const rb = this._el("radialGradient", { id: `${uid}-ball`, cx: 0.35, cy: 0.3, r: 0.75 }, defs);
+      [["0", "#ffffff", 0.55], ["0.55", "#ffffff", 0], ["1", "#000000", 0.25]].forEach(([off, c, op]) => this._el("stop", { offset: off, "stop-color": c, "stop-opacity": op }, rb));
+    }
+    // Glasplatte (wie die Kacheln der Wattrio-Glaskarte): Schatten, getönter Körper, matter Verlauf, Glanzkante
+    const slab = (parent, x, y, w, h, colour, o = {}) => {
+      const r = Math.max(0, Math.min(o.r ?? 7, h / 3, w / 2));
+      if (o.shadow !== false) this._el("rect", { x: x + 1, y: y + 2.5, width: w, height: h, rx: r, fill: "#020a14", "fill-opacity": 0.32 }, parent);
+      this._el("rect", { x, y, width: w, height: h, rx: r, fill: o.fill || colour, "fill-opacity": o.body ?? 0.1 }, parent);
+      this._el("rect", { x, y, width: w, height: h, rx: r, fill: `url(#${uid}-slab)`, stroke: colour, "stroke-opacity": o.rim ?? 0.55, "stroke-width": 0.9 }, parent);
+      if (w > 4) this._el("rect", { x: x + 1.5, y: y + 1.2, width: w - 3, height: Math.min(h * 0.42, 12), rx: Math.max(1, r - 1), fill: `url(#${uid}-sheen)` }, parent);
+    };
+    const g = this._el("g", {}, svg);
+
+    // Raster und Achsen
+    const dig = pStep < 1 ? (pStep < 0.1 ? 2 : 1) : 0;
+    for (let v = pMin; v <= pMax + 1e-9; v += pStep) {
+      const y = y1 - (v - pMin) / (pMax - pMin) * (y1 - y0);
+      this._el("line", { x1: x0, x2: x1, y1: y, y2: y, stroke: T.grid }, g);
+      this._txt(g, x0 - 6, y + 4, this._num(v, dig), { class: "ax", "text-anchor": "end" });
+    }
+    this._txt(g, x0 - 6, y0 - 6, V.unit.label, { class: "ax", "text-anchor": "end" });
+    if (SOC.length) for (let v = 0; v <= 100; v += 25) this._txt(g, x1 + 6, Ys(v) + 4, v + " %", { class: "ax" });
+
+    // Preisfläche je Stufe (Viertelstunden gleicher Stufe zusammen)
+    const base = Yp(Math.max(pMin / f, 0));
+    const runs = [];
+    for (let i = 0; i < V.n; i++) {
+      const k = V.cls[i], r = runs[runs.length - 1];
+      if (r && T.cls[r.k] === T.cls[k]) r.b = i; else runs.push({ k, a: i, b: i });
+    }
+    if (T.glas) {
+      // Glasboxen: alle gleich hoch. Bereiche unter einer Stunde gehen in einen Nachbarblock auf,
+      // dabei gewinnen Talpreis- und Teuer-Blöcke (sie bewirken etwas) gegen neutral: kurzes Grau wird
+      // Teil des farbigen Nachbarn, kurzes Rot oder Grün verschwindet nie im Grau, sondern bleibt eigene Box.
+      const boxes = runs.map((r) => ({ k: r.k, a: r.a, b: r.b }));
+      const dur = (r) => slotT(r.b + 1) - slotT(r.a);
+      const grey = (r) => T.cls[r.k] === T.cls.m;
+      for (;;) {
+        let s = -1, sPrio = 9;
+        boxes.forEach((r, i) => {
+          if (dur(r) >= 3600) return;
+          const nb = [boxes[i - 1], boxes[i + 1]].filter((x) => x && !grey(x));
+          if (!nb.length) return; // nur graue Nachbarn: Grau bleibt (gibt es nach dem Zusammenlegen nicht), Farbe bleibt eigene Box
+          const prio = grey(r) ? 0 : 1;
+          if (prio < sPrio || (prio === sPrio && dur(r) < dur(boxes[s]))) { s = i; sPrio = prio; }
+        });
+        if (s < 0) break;
+        const cand = [boxes[s - 1], boxes[s + 1]].filter((x) => x && !grey(x));
+        const into = cand.length === 1 ? cand[0] : dur(cand[0]) >= dur(cand[1]) ? cand[0] : cand[1];
+        into.a = Math.min(into.a, boxes[s].a); into.b = Math.max(into.b, boxes[s].b);
+        boxes.splice(s, 1);
+        for (let i = boxes.length - 1; i > 0; i--) if (T.cls[boxes[i].k] === T.cls[boxes[i - 1].k]) { boxes[i - 1].b = boxes[i].b; boxes.splice(i, 1); }
+      }
+      const by = Math.max(y0, Yp(Math.max(...V.p.filter((v) => v != null))) - 6), bh = Math.max(2, base - by);
+      for (const r of boxes) {
+        if (!vis("col_" + T.cls[r.k])) continue;
+        const bx = X(slotT(r.a)) + 1.5, bw = Math.max(1, X(slotT(r.b + 1)) - X(slotT(r.a)) - 3);
+        slab(g, bx, by, bw, bh, T.cls[r.k], { r: 9, body: 0.16, rim: 0.7 });
+      }
+    }
+    for (const r of runs) {
+      if (!vis("col_" + T.cls[r.k])) continue;
+      let d = `M${X(slotT(r.a))},${base}`, top = "";
+      for (let i = r.a; i <= r.b; i++) { const xa = X(slotT(i)), xb = X(slotT(i + 1)), y = Yp(V.p[i]); d += `L${xa},${y}L${xb},${y}`; top += (i === r.a ? "M" : "L") + `${xa},${y}L${xb},${y}`; }
+      d += `L${X(slotT(r.b + 1))},${base}Z`;
+      if (T.glas) {
+        this._el("path", { d, fill: `url(#${uid}-${r.k})`, "fill-opacity": 0.55 }, g);
+        this._el("path", { d: top, fill: "none", stroke: T.cls[r.k], "stroke-width": 1.4, "stroke-linejoin": "round" }, g);
+      } else {
+        this._el("path", { d, fill: `url(#${uid}-${r.k})` }, g);
+        this._el("path", { d: top, fill: "none", stroke: T.cls[r.k], "stroke-width": 1.5, "stroke-linejoin": "round" }, g);
+      }
+    }
+
+    // Netzbezug als hohle Balken mit Wert
+    const labs = this._el("g", {}, null);
+    if (vis("grid")) BZx.forEach((b) => {
+      if (b.v < 0.1 || b.t + 3600 <= t0) return;
+      const x = X(b.t) + 2, w = Math.max(2, X(b.t + 3600) - X(b.t) - 4), y = Yb(b.v), h = Math.max(1, y1 - y), rr = Math.min(3, h, w / 2);
+      const d = `M${x},${y1}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y1}`;
+      if (T.glas || T.glassBars) slab(g, x, y, w, h + 2, T.bar, { r: Math.min(3, w / 2), body: b.partial ? 0.06 : 0.16, rim: b.partial ? 0.4 : 0.8, shadow: w > 6 });
+      else {
+        this._el("path", { d, fill: T.bar, "fill-opacity": 0.1, stroke: T.surf, "stroke-width": 4, "stroke-linejoin": "round" }, g);
+        this._el("path", { d, fill: "none", stroke: T.bar, "stroke-width": 1.6, "stroke-linejoin": "round", "stroke-dasharray": b.partial ? "3 2" : null }, g);
+      }
+      const lab = { class: "ax", fill: "#ffffff", "font-weight": 600, stroke: T.surf, "stroke-width": 3, "paint-order": "stroke", "stroke-linejoin": "round" };
+      if (w > 16) this._txt(labs, x + w / 2, y - 5, this._num(b.v, 1), { ...lab, "text-anchor": "middle", "font-size": 10.5 });
+      else if (w >= 6) { const lx = x + w / 2 + 3.5, ly = y - 4; this._txt(labs, lx, ly, this._num(b.v, 1), { ...lab, "font-size": 9.5, transform: `rotate(-90 ${lx} ${ly})` }); }
+    });
+
+    // PV-Fläche
+    if (PV.length && vis("pv")) {
+      let d = `M${X(PV[0].t)},${y1}`, l = "";
+      PV.forEach((p, i) => { const y = Yb(p.v || 0); d += `L${X(p.t).toFixed(1)},${y.toFixed(1)}`; l += (i ? "L" : "M") + `${X(p.t).toFixed(1)},${y.toFixed(1)}`; });
+      d += `L${X(PV[PV.length - 1].t)},${y1}Z`;
+      this._el("path", { d, fill: T.pv, "fill-opacity": 0.16 }, g);
+      this._el("path", { d: l, fill: "none", stroke: T.pv, "stroke-width": 1.6, "stroke-linejoin": "round" }, g);
+    }
+
+    // Zukunft schraffiert, Tagesgrenzen, Stunden, Jetzt
+    if (now < t1 && now > t0) this._el("rect", { x: X(now), y: y0, width: X(t1) - X(now), height: y1 - y0, fill: `url(#${uid}-hatch)` }, g);
+    const hourOf = (s) => +new Intl.DateTimeFormat("de-DE", { hour: "numeric", hourCycle: "h23", timeZone: tz }).formatToParts(new Date(s * 1000)).find((p) => p.type === "hour").value;
+    const dayName = (s) => new Date(s * 1000).toLocaleDateString(loc, { weekday: "short", day: "2-digit", month: "2-digit", timeZone: tz });
+    const hhmm = (s) => new Date(s * 1000).toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit", timeZone: tz });
+    const every = (x1 - x0) / ((t1 - t0) / 3600) < 9 ? 6 : 3;
+    for (let s = Math.ceil(t0 / 3600) * 3600; s <= t1; s += 3600) {
+      const h = hourOf(s);
+      if (h === 0) {
+        this._el("line", { x1: X(s), x2: X(s), y1: y0, y2: y1 + stripH, stroke: T.grid, "stroke-width": 1.5, "stroke-dasharray": "2 3" }, g);
+        if (X(s) + 70 <= x1) this._txt(g, X(s) + 4, y0 + 11, dayName(s), { class: "ax", fill: T.ax2 });
+      }
+      if (h % every === 0) this._txt(g, X(s), y1 + stripH + 15, String(h).padStart(2, "0"), { class: "ax", "text-anchor": "middle" });
+    }
+    if (dayName(t0)) this._txt(g, x0 + 4, y0 + 11, dayName(t0), { class: "ax", fill: T.ax2 });
+
+    // Schwellen als Stufenlinien
+    for (const k of ["peak", "effective", "valley"]) {
+      if (!vis(k)) continue;
+      let d = "";
+      for (let i = 0; i < V.n; i++) d += (i ? "L" : "M") + `${X(slotT(i)).toFixed(1)},${Yp(V[k][i]).toFixed(1)}L${X(slotT(i + 1)).toFixed(1)},${Yp(V[k][i]).toFixed(1)}`;
+      this._el("path", { d, fill: "none", stroke: T.surf, "stroke-width": 3, "stroke-opacity": 0.55, "stroke-linejoin": "round" }, g);
+      this._el("path", { d, fill: "none", stroke: T.line[k], "stroke-width": 1.4, "stroke-dasharray": "5 4", "stroke-linejoin": "round" }, g);
+    }
+    for (const k of ["very_cheap", "very_expensive"]) {
+      if (!vis(k) || !(V[k] > 0)) continue;
+      this._el("line", { x1: x0, x2: x1, y1: Yp(V[k]), y2: Yp(V[k]), stroke: T.line[k], "stroke-width": 1, "stroke-opacity": 0.7, "stroke-dasharray": "2 4" }, g);
+    }
+    if (now > t0 && now < t1) {
+      this._el("line", { x1: X(now), x2: X(now), y1: y0, y2: y1 + stripH, stroke: T.now, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, g);
+      this._txt(g, X(now), y0 - 4, `${t.now} ${hhmm(now)}`, { class: "ax", fill: T.now, "text-anchor": "middle" });
+    }
+
+    // Akkulinien mit Trennring
+    SOC.forEach((s, i) => {
+      if (!vis("bat" + i)) return;
+      let d = "", pen = false;
+      s.forEach((p) => { if (p.v == null) { pen = false; return; } d += (pen ? "L" : "M") + `${X(p.t).toFixed(1)},${Ys(p.v).toFixed(1)}`; pen = true; });
+      if (!d) return;
+      const col = T.bats[i % T.bats.length], tube = { fill: "none", "stroke-linejoin": "round", "stroke-linecap": "round" };
+      if (T.glas) {
+        this._el("path", { d, ...tube, stroke: "#bfe6ff", "stroke-opacity": 0.3, "stroke-width": 6.2 }, g);
+        this._el("path", { d, ...tube, stroke: "#0b2a46", "stroke-opacity": 0.92, "stroke-width": 4.4 }, g);
+        this._el("path", { d, ...tube, stroke: col, "stroke-opacity": 0.9, "stroke-width": 2.4 }, g);
+        this._el("path", { d, ...tube, stroke: "#ffffff", "stroke-opacity": 0.35, "stroke-width": 0.7, transform: "translate(0 -0.8)" }, g);
+      } else {
+        this._el("path", { d, fill: "none", stroke: T.surf, "stroke-width": 5, "stroke-linejoin": "round", opacity: 0.8 }, g);
+        this._el("path", { d, ...tube, stroke: col, "stroke-width": 2.2 }, g);
+      }
+    });
+    g.appendChild(labs);
+
+    // Verlauf unter dem Grafen: was BSFAI getan hat
+    if (stripH) {
+      const ys = y1 + 9, bh = 5;
+      this._txt(g, x0 - 6, ys + 5, t.did, { class: "ax", "text-anchor": "end", "font-size": 9 });
+      this._el("rect", { x: x0, y: ys, width: Math.max(0, Math.min(X(now), x1) - x0), height: bh, rx: 2.5, fill: T.grid }, g);
+      const band = (states, yy) => {
+        let a = null;
+        const flush = (end) => {
+          if (!a || a.k === "-") return;
+          const xa = X(slotT(a.i)) + 0.5, w = Math.max(1, X(slotT(end)) - X(slotT(a.i)) - 1);
+          this._el("rect", { x: xa, y: yy, width: w, height: bh, rx: 2.5, fill: T.act[a.k], "fill-opacity": a.k === "i" ? 1 : 0.9 }, g);
+          if (T.glas && w > 3) this._el("line", { x1: xa + 1.5, x2: xa + w - 1.5, y1: yy + 1.3, y2: yy + 1.3, stroke: "#ffffff", "stroke-opacity": 0.45, "stroke-width": 0.8, "stroke-linecap": "round" }, g);
+        };
+        for (let i = 0; i <= V.n; i++) {
+          const k = i < V.n ? states[i] : null;
+          if (a && k === a.k) continue;
+          flush(i);
+          a = k ? { k, i } : null;
+        }
+      };
+      if (act) band(act.states, ys);
+      if (this._act2) {
+        const y2 = ys + 9, nm = this._act2.name.length > 12 ? this._act2.name.slice(0, 11) + "…" : this._act2.name;
+        this._txt(g, x0 - 6, y2 + 5, nm, { class: "ax", "text-anchor": "end", "font-size": 9 });
+        this._el("rect", { x: x0, y: y2, width: Math.max(0, Math.min(X(now), x1) - x0), height: bh, rx: 2.5, fill: T.grid }, g);
+        if (act2) band(act2.states, y2);
+      }
+    }
+
+    // Endwerte an der Jetzt-Linie
+    const items = [];
+    if (now > t0 && now < t1) {
+      SOC.forEach((s, i) => { const v = s[s.length - 1].v; if (v != null && vis("bat" + i)) items.push({ y: Ys(v), s: `${this._num(v, 0)} %`, c: T.bats[i % T.bats.length] }); });
+      if (V.nowIndex >= 0) { const k = V.cls[V.nowIndex]; items.push({ y: Yp(V.p[V.nowIndex]), s: `${this._num(V.p[V.nowIndex] * f, V.unit.digits)} ${V.unit.short}`, c: T.cls[k] }); }
+      if (PV.length && vis("pv")) { const v = PV[PV.length - 1].v || 0; items.push({ y: Math.min(Yb(v), y1 - 10), s: `PV ${v < 1 ? this._num(v * 1000, 0) + " W" : this._num(v, 1) + " kW"}`, c: T.pv }); }
+    }
+    items.forEach((it) => { it.cy = it.y; });
+    items.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < items.length; i++) if (items[i].y - items[i - 1].y < 16) items[i].y = items[i - 1].y + 16;
+    const over = items.length ? items[items.length - 1].y - (y1 - 4) : 0;
+    if (over > 0) items.forEach((it) => { it.y -= over; });
+    const xn = X(now), pwOf = (it) => it.s.length * 7 + 14, pwMax = Math.max(0, ...items.map(pwOf)), toLeft = xn + 8 + pwMax > W - 2;
+    items.forEach((it) => {
+      const lx = toLeft ? xn - 8 - pwOf(it) : xn + 8;
+      if (T.glas) {
+        this._el("rect", { x: lx, y: it.y - 9, width: pwOf(it), height: 18, rx: 6, fill: T.surf, "fill-opacity": 0.75 }, g);
+        slab(g, lx, it.y - 9, pwOf(it), 18, it.c, { r: 6, body: 0.16, rim: 0.85 });
+        this._txt(g, lx + 7, it.y + 4, it.s, { class: "lbl", fill: T.lbl, stroke: "rgba(3,20,35,.55)", "stroke-width": 2, "paint-order": "stroke" });
+        // leuchtende Glaskugel
+        this._el("circle", { cx: xn, cy: it.cy, r: 9, fill: it.c, "fill-opacity": 0.16 }, g);
+        this._el("circle", { cx: xn, cy: it.cy, r: 4.2, fill: it.c }, g);
+        this._el("circle", { cx: xn, cy: it.cy, r: 4.2, fill: `url(#${uid}-ball)` }, g);
+        this._el("circle", { cx: xn - 1.3, cy: it.cy - 1.5, r: 1.6, fill: "#ffffff", "fill-opacity": 0.6 }, g);
+      } else {
+        this._el("circle", { cx: xn, cy: it.cy, r: 3.5, fill: it.c, stroke: T.surf, "stroke-width": 2 }, g);
+        this._el("rect", { x: lx, y: it.y - 9, width: pwOf(it), height: 18, rx: 4, fill: T.surf, stroke: it.c, "stroke-width": 1.2 }, g);
+        this._txt(g, lx + 7, it.y + 4, it.s, { class: "lbl", fill: T.lbl });
+      }
+    });
+
+    // Klick oder Tippen: unten im Balkenbereich Details der Stunde, darüber nur die Werte
+    const barTop = y1 - (y1 - y0) * 0.3 - 24;
+    const hasBars = src && src.grid && vis("grid");
+    const barAt = (px) => { const s = t0 + (px - x0) / (x1 - x0) * (t1 - t0); return BZx.find((q) => q.v >= 0.1 && q.t + 3600 > t0 && s >= q.t && s < q.t + 3600); };
+    this._P = V.p.map((v, i) => ({ t: slotT(i), v, d: step }));
+    svg.addEventListener("click", (e) => {
+      const rc = svg.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
+      if (px < x0 || px > x1 || py < y0 - 12 || py > y1 + stripH + 20) return;
+      e.stopPropagation();
+      const b = hasBars && py >= barTop && py <= y1 ? barAt(px) : null;
+      if (b) { hide(); this._openHour(b, X(b.t + 1800)); return; }
+      this._closeHour();
+      move(e.clientX, e.clientY);
+    });
+    this._svg = svg;
+    if (this._pop && this._popHour != null) { const b = BZx.find((q) => q.t === this._popHour); if (b) this._openHour(b, X(b.t + 1800), true); }
+
+    // Tooltip
+    const tip = document.createElement("div"); tip.className = "tip"; host.appendChild(tip);
+    const cross = this._el("line", { y1: y0, y2: y1 + stripH, stroke: "rgba(255,255,255,.35)", "stroke-width": 1, visibility: "hidden" }, svg);
+    const atS = (arr, s) => { if (!arr.length || s > now) return null; return arr[Math.max(0, Math.min(arr.length - 1, Math.round((s - t0) / 300)))].v; };
+    const move = (clientX, clientY) => {
+      const rc = svg.getBoundingClientRect(), px = clientX - rc.left;
+      if (px < x0 || px > x1) { hide(); return; }
+      const s = t0 + (px - x0) / (x1 - x0) * (t1 - t0), i = Math.max(0, Math.min(V.n - 1, Math.floor((s - t0) / step)));
+      const b = BZx.find((q) => s >= q.t && s < q.t + 3600);
+      cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+      svg.style.cursor = hasBars && b && b.v >= 0.1 && clientY - rc.top >= barTop && clientY - rc.top <= y1 ? "pointer" : "";
+      tip.innerHTML = this._tipHtml(V, i, s, { SOC, atS, b, PV, dayName, hhmm });
+      tip.style.display = "block";
+      const tw = tip.offsetWidth;
+      tip.style.left = (px + 16 + tw > rc.width ? Math.max(0, px - 16 - tw) : px + 16) + "px";
+      tip.style.top = Math.max(0, Math.min(clientY - rc.top - 20, rc.height - tip.offsetHeight)) + "px";
+    };
+    const hide = () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); };
+    this._hideTip = hide;
+    svg.addEventListener("mousemove", (e) => move(e.clientX, e.clientY));
+    svg.addEventListener("touchmove", (e) => { const q = e.touches[0]; if (q) move(q.clientX, q.clientY); }, { passive: true });
+    svg.addEventListener("mouseleave", hide);
+    svg.addEventListener("touchend", hide);
+  }
+
+  _tipHtml(V, i, s, o) {
+    const T = this._T, t = this._t(), src = this._src;
+    const k = V.cls[i], st = V.t0 / 1000 + i * V.step / 1000;
+    const charge = k === "b" || k === "l", discharge = k === "h" || k === "p" || k === "x";
+    const row = (label, value, sw, cls) => `<div class="r${cls ? " " + cls : ""}"><i>${sw || ""}${label}</i><b>${value}</b></div>`;
+    const dash = (c) => `<span class="sw dash" style="border-color:${c}"></span>`;
+    let h = `<div class="t">${o.dayName(st)} · ${o.hhmm(st)}${V.sim ? ` · ${t.simulation}` : ""}</div>`;
+    h += row(`${t.price} <span style="color:${T.cls[k]};margin-left:4px">${t.classes[k]}</span>`, this._fmtP(V.p[i], V.unit), `<span class="sw" style="background:${T.cls[k]}"></span>`, "hl");
+    h += row(t.valley, this._fmtP(V.valley[i], V.unit), dash(T.line.valley), charge ? "hl" : "");
+    h += row(t.effective, this._fmtP(V.effective[i], V.unit), dash(T.line.effective), discharge ? "hl" : "");
+    if (V.costOut !== null) {
+      const m = V.p[i] - V.costOut, pct = (x) => `${Math.round(x * 100)} %`;
+      h += `<div class="s"></div>` + row(t.cost, this._fmtP(V.costOut, V.unit));
+      h += `<div class="n">${V.eff ? t.cost_eff(this._fmtP(V.avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(V.avg, V.unit))}</div>`;
+      h += `<div class="r hl"><i>${t.margin_now}</i><b style="color:${m >= 0 ? T.cls.l : T.cls.p}">${this._fmtSigned(m, V.unit)}</b></div>`;
+    }
+    const act = this._cfg.show_history ? this._act : null;
+    if (act && i <= V.nowIndex) {
+      const a = act.states[i];
+      h += `<div class="s"></div>`;
+      if (a && a !== "-") h += row(t.did, t.act[a], `<span class="sw" style="background:${T.act[a]}"></span>`, "hl");
+      if (act.soc[i] != null) h += row(`${t.soc} (BSFAI)`, `${Math.round(act.soc[i])} %`);
+      const a2 = this._act2;
+      if (a2 && a2.states[i]) {
+        const k2 = a2.states[i], w = k2 === "c" ? a2.ch[i] : k2 === "d" ? a2.dis[i] : null;
+        h += row(this._esc(a2.name), t.act[k2] + (w ? ` · ${w >= 1000 ? this._num(w / 1000, 1) + " kW" : this._num(w, 0) + " W"}` : ""), `<span class="sw" style="background:${T.act[k2]}"></span>`);
+      }
+      if (act.reasons[i]) h += `<div class="n">${this._esc(act.reasons[i])}</div>`;
+    }
+    if (src && this._x && (src.batteries.length || src.grid || src.pv)) {
+      h += `<div class="s"></div>`;
+      src.batteries.forEach((bt, j) => { h += row(this._esc(bt.name), s > Date.now() / 1000 ? "–" : this._num(o.atS(o.SOC[j], s), 0) + " %", `<span class="sw ln" style="background:${T.bats[j % T.bats.length]}"></span>`); });
+      const b = o.b;
+      if (src.grid) h += row(`${t.bezug} ${b ? o.hhmm(b.t) + "–" + o.hhmm(b.t + 3600) : ""}`, b ? this._num(b.v, 2) + " kWh" : "–", `<span class="sw" style="border:1.6px solid ${T.bar}"></span>`);
+      if (src.pv) { const v = o.atS(o.PV, s); h += row(t.pv, v == null ? "–" : this._num(v * 1000, 0) + " W", `<span class="sw" style="background:${T.pv}"></span>`); }
+      if (b && b.v >= 0.1) h += `<div class="n" style="margin-top:4px">${t.hint_bar}</div>`;
+    }
+    return h;
+  }
+
+  // ---------- Eine Stunde im Detail: Kauf, Kosten, Verbraucher (wie im Wattrio Energy Graph) ----------
+  async _openHour(b, xc, keep) {
+    const src = this._src, hass = this._hass, host = this._chartEl, t = this._t();
+    if (!src || !host) return;
+    if (this._pop && this._pop.isConnected === false) this._pop = null;
+    const tz = this._tz(), loc = this._loc();
+    const hh = (s) => new Date(s * 1000).toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit", timeZone: tz });
+    const day = new Date(b.t * 1000).toLocaleDateString(loc, { weekday: "short", day: "2-digit", month: "2-digit", timeZone: tz });
+    let pop = this._pop;
+    if (!pop) {
+      pop = document.createElement("div"); pop.className = "pop";
+      pop.addEventListener("click", (e) => e.stopPropagation());
+      this._pop = pop;
+      if (!this._docClose) { this._docClose = () => this._closeHour(); this.shadowRoot.addEventListener("click", this._docClose); }
+    }
+    host.appendChild(pop);
+    const W = host.clientWidth, pw = Math.min(300, W - 12);
+    pop.style.left = Math.max(6, Math.min(W - pw - 6, xc - pw / 2)) + "px";
+    this._popHour = b.t;
+    const head = `<div class="ph"><b>${day} · ${hh(b.t)}–${hh(b.t + 3600)}${b.partial ? ` (${t.running})` : ""}</b><button title="${t.close}">×</button></div>`;
+    const wire = () => { pop.querySelector("button").onclick = () => this._closeHour(); };
+    const key = b.t + (b.partial ? ":" + Math.floor(Date.now() / 300000) : "");
+    this._hourCache = this._hourCache || {};
+    let res = this._hourCache[key];
+    if (!res) {
+      if (!keep) { pop.innerHTML = head + `<div class="ps">${t.loading}</div>`; wire(); }
+      res = await this._hourData(b);
+      this._hourCache[key] = res;
+    }
+    if (this._popHour !== b.t || !this._pop) return;
+    const T = this._T, V = this._V, unit = V ? V.unit : this._unit("EUR");
+    const buy = res.grid5 != null ? res.grid5 : b.v;
+    const P = this._P || [];
+    const priceAt = (s) => { for (const p of P) if (s >= p.t && s < p.t + p.d) return p.v; return null; };
+    let cost = null;
+    if (res.gridRows && res.gridRows.length) {
+      cost = 0;
+      for (const q of res.gridRows) { const pr = priceAt(q.t + 150); if (pr == null) { cost = null; break; } cost += q.v * pr; }
+    }
+    if (cost == null) { const ps = P.filter((p) => p.t >= b.t && p.t < b.t + 3600); if (ps.length) cost = buy * ps.reduce((a, p) => a + p.v, 0) / ps.length; }
+    const bats = (res.bats || []).map((x, i) => ({ ...x, c: x.b2 ? T.act.c : T.bats[i % T.bats.length] }));
+    const charge = bats.reduce((a, x) => a + (x.ch || 0), 0), discharge = bats.reduce((a, x) => a + (x.dis || 0), 0);
+    const pv = res.pv != null ? res.pv : 0;
+    const hasBat = bats.some((x) => x.ch != null);
+    const max = Math.max(0.001, buy, ...bats.map((x) => Math.max(x.ch || 0, x.dis || 0)));
+    const cur = (hass.config && hass.config.currency) || (V && V.currency) || "EUR";
+    let h = head + `<div class="ps buy">${t.bought} <b>${this._num(buy, 2)} kWh</b>${cost != null ? ` · <b>≈ ${this._money(cost, cur)}</b> (Ø ${this._fmtP(buy > 0 ? cost / buy : 0, unit)})` : ""}</div>`;
+    if (cost != null) h += `<div class="note warn">${t.rough}</div>`;
+    if (res.__err) h += `<div class="note">${t.error}: ${this._esc(res.__err)}</div>`;
+    else {
+      if (buy >= 0.005 && res.toHouse != null) {
+        // Wohin ging der Kauf: in jeden Akku, Rest ins Haus
+        h += `<div class="sec">${t.where}</div>`;
+        const line = (name, v, color) => `<div class="row"><span title="${this._esc(name)}">${color ? `<i class="dot" style="background:${color}"></i>` : ""}${this._esc(name)}</span>` +
+          `<i style="width:${Math.max(2, v / max * 100)}%${color ? ";background:" + color : ""}"></i><b>${this._num(v, 2)}</b></div>`;
+        bats.filter((x) => x.grid >= 0.005).sort((a, z) => z.grid - a.grid).forEach((x) => { h += line(t.into(x.name), x.grid, x.c); });
+        if (res.toHouse >= 0.005) h += line(t.to_house, res.toHouse);
+        h += `<div class="note">${t.where_note}</div>`;
+      }
+      if (hasBat) {
+        // je Akku: geladen (Balken) und entladen in der Stunde
+        h += `<div class="sec">${t.bats_hour} · ${t.charged} / ${t.discharged}</div>`;
+        bats.filter((x) => x.ch != null).forEach((x) => {
+          h += `<div class="row bat"><span title="${this._esc(x.name)}"><i class="dot" style="background:${x.c}"></i>${this._esc(x.name)}</span>` +
+            `<i style="width:${Math.max(2, (x.ch || 0) / max * 100)}%;background:${x.c}"></i><b>${this._num(x.ch || 0, 2)} / ${this._num(x.dis || 0, 2)}</b></div>`;
+        });
+      }
+      h += `<div class="note">${t.values}${pv >= 0.005 ? ` · ${t.pv_hour} ${this._num(pv, 2)}` : ""}</div>`;
+    }
+    pop.innerHTML = h; wire();
+  }
+
+  async _hourData(b) {
+    const src = this._src, hass = this._hass, res = {};
+    const range = { start_time: new Date(b.t * 1000).toISOString(), end_time: new Date((b.t + 3600) * 1000).toISOString() };
+    const toSec = (x) => { const n = typeof x === "number" ? x : Date.parse(x); return n > 1e11 ? n / 1000 : n; };
+    const bats = src.batteries.filter((x) => x.power);
+    // Mit Wattrio stehen alle Akkus schon in der Liste; die Sperr-Sensoren von BSFAI würden doppelt zählen
+    const b2 = src.wattrio ? null : this._second();
+    const gids = src.grid_import ? [src.grid_import] : src.grid_power || [];
+    const pvs = src.pv || [];
+    const fids = [...new Set(bats.map((x) => x.power).concat(pvs, gids, b2 ? [b2.charge, b2.discharge].filter(Boolean) : []))];
+    if (!fids.length) return res;
+    try {
+      const st = await hass.callWS({ type: "recorder/statistics_during_period", ...range, statistic_ids: fids, period: "5minute", types: ["mean", "change"] });
+      // je 5 Minuten in kWh: Leistung (W/kW) × 5 min
+      const slots = new Map();
+      const put = (id, key, f) => {
+        for (const q of (st && st[id]) || []) {
+          const t = toSec(q.start), o = slots.get(t) || {};
+          o[key] = (o[key] || 0) + f(q);
+          slots.set(t, o);
+        }
+      };
+      const e5 = (id, sign) => (q) => Math.max(0, (q.mean || 0) * sign) * this._kw(id) / 12;
+      const has = (id) => !!(id && st && st[id] && st[id].length);
+      const hasGrid = gids.some(has);
+      if (src.grid_import) put(src.grid_import, "imp", (q) => Math.max(0, q.change || 0)); // Zähler (Wattrio)
+      else for (const id of gids) put(id, "net", (q) => (q.mean || 0) * this._kw(id) / 12); // Summe, danach geteilt
+      for (const id of pvs) put(id, "pv", e5(id, 1));
+      const keys = [];
+      for (const x of bats) {
+        if (!has(x.power)) continue;
+        put(x.power, "c:" + x.power, e5(x.power, x.sign)); put(x.power, "d:" + x.power, e5(x.power, -x.sign));
+        keys.push({ key: x.power, name: x.name, entity: x.entity });
+      }
+      if (b2 && (has(b2.charge) || has(b2.discharge))) {
+        if (has(b2.charge)) put(b2.charge, "c:b2", e5(b2.charge, 1));
+        if (has(b2.discharge)) put(b2.discharge, "d:b2", e5(b2.discharge, 1));
+        keys.push({ key: "b2", name: b2.name, b2: true });
+      }
+      // Aufteilung je 5 Minuten: Haus = Bezug + PV + Entladen − Laden − Einspeisung.
+      // PV deckt zuerst das Haus, PV-Überschuss lädt die Akkus, was dann noch geladen wird, kam aus dem Netz.
+      const tot = { imp: 0, pv: 0, house: 0 }, per = {};
+      keys.forEach((k) => { per[k.key] = { ch: 0, dis: 0, grid: 0 }; });
+      res.gridRows = [];
+      for (const [t, o] of [...slots].sort((x, z) => x[0] - z[0])) {
+        const net = o.net || 0;
+        const imp = src.grid_import ? o.imp || 0 : Math.max(0, net), exp = src.grid_import || !src.grid_signed ? 0 : Math.max(0, -net), pv = o.pv || 0;
+        let ch = 0, dis = 0;
+        for (const k of keys) { const c = o["c:" + k.key] || 0, d = o["d:" + k.key] || 0; per[k.key].ch += c; per[k.key].dis += d; ch += c; dis += d; }
+        const house = Math.max(0, imp + pv + dis - ch - exp);
+        const pvToBat = Math.min(ch, Math.max(0, pv - house));
+        const gridToBat = Math.min(imp, Math.max(0, ch - pvToBat));
+        if (ch > 0) for (const k of keys) per[k.key].grid += gridToBat * (o["c:" + k.key] || 0) / ch;
+        tot.imp += imp; tot.pv += pv; tot.house += imp - gridToBat;
+        if (hasGrid) res.gridRows.push({ t, v: imp });
+      }
+      if (hasGrid) res.grid5 = tot.imp;
+      if (pvs.some(has)) res.pv = tot.pv;
+      res.bats = keys.map((k) => ({ name: k.name, b2: !!k.b2, ...per[k.key] }));
+      res.toHouse = hasGrid ? tot.house : null;
+    } catch (e) { res.__err = (e && e.message) || String(e); }
+    return res;
+  }
+
+  _closeHour() { if (this._pop) { this._pop.remove(); this._pop = null; } this._popHour = null; }
+
+  // ---------- Ersparnis und Simulator (wie Preisampel 1.1) ----------
   _perKwh(p, effective, V) {
     let sum = 0, n = 0;
-    for (let j = Math.max(0, V.nowIndex); j < p.length; j++) {
-      if (p[j] >= effective[j]) { sum += p[j] - V.costOut; n += 1; }
-    }
+    for (let j = Math.max(0, V.nowIndex); j < p.length; j++) if (p[j] >= effective[j]) { sum += p[j] - V.costOut; n += 1; }
     return { avg: n ? sum / n : null, hours: n * V.step / 3600000 };
   }
 
@@ -501,66 +1220,39 @@ class SmartflowPreisampelCard extends HTMLElement {
     const L = this._state()?.attributes?.ladder;
     if (!L || V.costOut === null || V.nowIndex < 0) { box.innerHTML = ""; return; }
     const t = this._t();
-    const endLabel = this._endLabel(V);
-    const h = (x) => `${x.toFixed(1).replace(".", lang(this._hass) === "de" ? "," : ".")} h`;
-    // Geschaetzte Ersparnis insgesamt (dieselbe Rechnung wie beim Optimieren) -
-    // nur, wenn BSFAI die Akkudaten liefert
-    const B = this._battery();
-    const laterMax = B ? this._laterMax(L.p) : null;
+    const end = this._endLabel(V);
+    const h = (x) => `${this._num(x, 1)} h`;
+    const B = this._battery(), laterMax = B ? this._laterMax(L.p) : null;
     const part = (r, total) => {
-      let out = r.avg === null ? `— (0 h)` : `Ø <span class="big">${this._fmt(r.avg, V.unit)}</span> (${h(r.hours)})`;
+      let out = r.avg === null ? `— (0 h)` : `Ø <span class="big">${this._fmtP(r.avg, V.unit)}</span> (${h(r.hours)})`;
       if (total !== null) out += ` · ≈ <span class="big">${this._money(total, L.currency)}</span>`;
       return out;
     };
     const total = (p, valley, effective, margin) => (B ? this._estimate(p, valley, effective, margin, V, B, laterMax) : null);
-    const real = this._perKwh(L.p, L.effective, V);
-    let html = `${t.estimate(endLabel)}: ${part(real, total(L.p, L.valley, L.effective, L.margin_pct))}`;
-    if (V.sim) {
-      const sim = this._perKwh(V.p, V.effective, V);
-      html += ` → ${t.estimate_sim}: ${part(sim, total(V.p, V.valley, V.effective, this._sim.margin))}`;
-    }
+    let html = `${t.estimate(end)}: ${part(this._perKwh(L.p, L.effective, V), total(L.p, L.valley, L.effective, L.margin_pct))}`;
+    if (V.sim) html += ` → ${t.estimate_sim}: ${part(this._perKwh(V.p, V.effective, V), total(V.p, V.valley, V.effective, this._sim.margin))}`;
     if (this._optNote) html += `<div class="note">${this._optNote}</div>`;
     box.innerHTML = html;
   }
 
-  /* Ende der Preisvorschau, 00:00 als 24:00 des Vortags */
   _endLabel(V) {
-    const t = this._t();
-    const z = (n) => String(n).padStart(2, "0");
+    const t = this._t(), z = (n) => String(n).padStart(2, "0");
     const d = new Date(V.t0 + V.n * V.step);
     if (d.getHours() === 0 && d.getMinutes() === 0) return `${t.days[new Date(d.getTime() - 1).getDay()]} 24:00`;
     return `${t.days[d.getDay()]} ${z(d.getHours())}:${z(d.getMinutes())}`;
   }
 
-  _money(value, currency) {
-    const de = lang(this._hass) === "de";
-    const sign = value < 0 ? "−" : "";
-    const num = Math.abs(value).toFixed(2).replace(".", de ? "," : ".");
-    return currency === "EUR" ? `${sign}${num} €` : `${sign}${num} ${currency}`;
-  }
-
-  /* Grobe Ersparnis in Geld bis zum Ende der Preisvorschau - nur fuer den
-   * Optimieren-Knopf. Ab jetzt der Reihe nach entladen, solange der Preis
-   * ueber der Entladeschwelle liegt (Verbrauch = BSFAI-Grundlast, begrenzt durch
-   * die Entladeleistung); im Tal nachladen, wenn eine spaetere Spitze den Preis
-   * um die Gewinnmarge uebersteigt (wie BSFAIs Talpreis-Nachladen). Ersparnis
-   * je kWh = Preis - Kosten der kWh aus dem Akku (Ladeverluste eingerechnet).
-   * Energie, die am Ende noch im Akku ist, zaehlt weder als Gewinn noch Verlust. */
   _estimate(p, valley, effective, marginPct, V, B, laterMax) {
     const eff = V.eff || 1;
     const usable = (B.soc_max - B.soc_min) / 100 * B.capacity_kwh;
     let energy = Math.max(0, Math.min(usable, (B.soc - B.soc_min) / 100 * B.capacity_kwh));
     let cost = V.costOut;
-    const outKwh = Math.min(B.base_load_w, B.max_discharge_w) / 1000 * 0.25;
-    const inKwh = B.max_charge_w / 1000 * 0.25;
+    const outKwh = Math.min(B.base_load_w, B.max_discharge_w) / 1000 * 0.25, inKwh = B.max_charge_w / 1000 * 0.25;
     let save = 0;
     for (let j = Math.max(0, V.nowIndex); j < p.length; j++) {
-      if (p[j] >= effective[j] && energy > 1e-9) {
-        const d = Math.min(energy, outKwh);
-        energy -= d; save += d * (p[j] - cost);
-      } else if (p[j] <= valley[j] && energy < usable - 1e-9 && laterMax[j] >= p[j] * (1 + marginPct / 100)) {
-        const grid = Math.min((usable - energy) / eff, inKwh);
-        const stored = grid * eff;
+      if (p[j] >= effective[j] && energy > 1e-9) { const d = Math.min(energy, outKwh); energy -= d; save += d * (p[j] - cost); }
+      else if (p[j] <= valley[j] && energy < usable - 1e-9 && laterMax[j] >= p[j] * (1 + marginPct / 100)) {
+        const grid = Math.min((usable - energy) / eff, inKwh), stored = grid * eff;
         cost = (cost * energy + p[j] * grid) / (energy + stored);
         energy += stored;
       }
@@ -568,12 +1260,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     return save;
   }
 
-  /* hoechster Preis nach jedem Slot - fuer die Nachlade-Regel */
-  _laterMax(p) {
-    const out = new Array(p.length).fill(-Infinity);
-    for (let j = p.length - 2; j >= 0; j--) out[j] = Math.max(p[j + 1], out[j + 1]);
-    return out;
-  }
+  _laterMax(p) { const out = new Array(p.length).fill(-Infinity); for (let j = p.length - 2; j >= 0; j--) out[j] = Math.max(p[j + 1], out[j + 1]); return out; }
 
   _battery() {
     const B = this._state()?.attributes?.ladder?.battery;
@@ -581,20 +1268,9 @@ class SmartflowPreisampelCard extends HTMLElement {
     return B && keys.every((k) => typeof B[k] === "number") ? B : null;
   }
 
-  /* Probiert alle Kombinationen aus Peakpreis-Aufschlag und Talpreis-Abschlag
-   * (Schieberbereiche von BSFAI) und nimmt die mit der groessten geschaetzten
-   * Ersparnis; bei Gleichstand die, die am naechsten an den jetzigen Werten liegt.
-   * Gewinnmarge und die festen Schwellen bleiben, wie sie sind. */
   _optimize() {
-    const t = this._t();
-    const L = this._state()?.attributes?.ladder;
-    const V = this._view();
-    const B = this._battery();
-    if (!L || !V || !B || V.costOut === null || V.nowIndex < 0) {
-      this._optNote = t.optimize_missing;
-      this._update();
-      return;
-    }
+    const t = this._t(), L = this._state()?.attributes?.ladder, V = this._view(), B = this._battery();
+    if (!L || !V || !B || V.costOut === null || V.nowIndex < 0) { this._optNote = t.optimize_missing; this._update(); return; }
     const laterMax = this._laterMax(L.p);
     const range = (key) => {
       const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`);
@@ -605,30 +1281,22 @@ class SmartflowPreisampelCard extends HTMLElement {
       for (let x = min; x <= max + 1e-9; x += step) out.push(Math.round(x * 1000) / 1000);
       return out;
     };
-    const base = {
-      margin_pct: this._sim.margin, very_cheap: this._sim.very_cheap, very_expensive: this._sim.very_expensive ?? 0,
-      expensive_threshold: L.expensive_threshold, avg_charge_price: L.avg_charge_price, feed_in: L.feed_in,
-    };
+    const base = { margin_pct: this._sim.margin, very_cheap: this._sim.very_cheap, very_expensive: this._sim.very_expensive ?? 0,
+      expensive_threshold: L.expensive_threshold, avg_charge_price: L.avg_charge_price, feed_in: L.feed_in };
     const score = (discount, markup) => {
-      const r = ladder(L.p, { ...base, valley_factor: 1 - discount / 100, peak_factor: 1 + markup / 100 });
+      const r = paLadder(L.p, { ...base, valley_factor: 1 - discount / 100, peak_factor: 1 + markup / 100 });
       return this._estimate(L.p, r.valley, r.effective, this._sim.margin, V, B, laterMax);
     };
     const cur = { discount: this._sim.discount, markup: this._sim.markup };
     const before = score(cur.discount, cur.markup);
     let best = { ...cur, save: before, dist: 0 };
-    for (const discount of range("discount")) {
-      for (const markup of range("markup")) {
-        const save = score(discount, markup);
-        const dist = Math.abs(discount - cur.discount) + Math.abs(markup - cur.markup);
-        if (save > best.save + 0.005 || (Math.abs(save - best.save) <= 0.005 && dist < best.dist)) {
-          best = { discount, markup, save, dist };
-        }
-      }
+    for (const discount of range("discount")) for (const markup of range("markup")) {
+      const save = score(discount, markup), dist = Math.abs(discount - cur.discount) + Math.abs(markup - cur.markup);
+      if (save > best.save + 0.005 || (Math.abs(save - best.save) <= 0.005 && dist < best.dist)) best = { discount, markup, save, dist };
     }
     const end = this._endLabel(V);
-    if (best.discount === cur.discount && best.markup === cur.markup) {
-      this._optNote = t.optimize_same(end);
-    } else {
+    if (best.discount === cur.discount && best.markup === cur.markup) this._optNote = t.optimize_same(end);
+    else {
       this._optNote = t.optimize_result(end, this._money(before, L.currency), this._money(best.save, L.currency));
       for (const key of ["discount", "markup"]) {
         this._sim[key] = best[key];
@@ -637,7 +1305,6 @@ class SmartflowPreisampelCard extends HTMLElement {
         this._showValue(key);
       }
     }
-    // Simulation einschalten, damit das Ergebnis sichtbar ist
     this._sim.on = true;
     const sw = this.shadowRoot.querySelector(".sim-switch");
     if (sw) sw.checked = true;
@@ -646,315 +1313,38 @@ class SmartflowPreisampelCard extends HTMLElement {
     this._update();
   }
 
-  _marginColor(value) {
-    return value >= 0 ? this._c("l") : this._c("p");
-  }
-
-  _fmt(value, unit) {
-    if (value === null || value === undefined || isNaN(value)) return "—";
-    return `${(value * unit.factor).toFixed(unit.digits).replace(".", lang(this._hass) === "de" ? "," : ".")} ${unit.label}`;
-  }
-
-  _series(V) {
-    const t = this._t();
-    const x = (i) => V.t0 + i * V.step;
-    const f = V.unit.factor;
-    const series = [], meta = [];
-    const counts = {};
-    for (const k of CLASS_ORDER) {
-      counts[k] = 0;
-      const data = V.p.map((v, i) => {
-        if (V.cls[i] === k) counts[k] += 1;
-        const on = V.cls[i] === k || V.cls[i - 1] === k || V.cls[i + 1] === k;
-        return [x(i), on ? v * f : null];
-      });
-      series.push({ name: `cls_${k}`, type: "area", data });
-      meta.push({ kind: "class", key: k, color: this._c(k), label: t.classes[k], count: counts[k] });
-    }
-    for (const key of ["valley", "effective", "peak"]) {
-      series.push({ name: key, type: "line", data: V[key].map((v, i) => [x(i), v * f]) });
-      meta.push({ kind: "line", key, color: this._c(key), label: t[key], dash: 7 });
-    }
-    for (const key of ["very_expensive", "very_cheap"]) {
-      const val = V[key] > 0 ? V[key] * f : null;
-      series.push({ name: key, type: "line", data: V.p.map((_, i) => [x(i), val]) });
-      meta.push({ kind: "line", key, color: this._c(key), label: t[key], dash: 14, hideIfEmpty: val === null });
-    }
-    const act = this._config.show_history ? this._act : null;
-    for (const k of ACT_ORDER) {
-      let count = 0;
-      const data = V.p.map((_, i) => {
-        const on = act && i <= V.nowIndex && act.states[i] === k;
-        if (on) count += 1;
-        return [x(i), on ? 1 : null];
-      });
-      series.push({ name: `act_${k}`, type: "area", data });
-      meta.push({ kind: "band", key: k, color: this._c(`act_${k}`), label: `${t.did}: ${t.act[k]}`, count, hideIfEmpty: !act });
-    }
-    series.push({
-      name: "changes", type: "column",
-      data: V.p.map((v, i) => {
-        const on = act && i > 0 && i <= V.nowIndex && act.states[i] && act.states[i - 1]
-          && act.states[i] !== "-" && act.states[i - 1] !== "-" && act.states[i] !== act.states[i - 1];
-        return [x(i), on ? v * f : null];
-      }),
-    });
-    meta.push({ kind: "marker", key: "changes", color: this._config.bsfai_style ? BSFAI_TEXT : MARKER_COLOR, label: "", hideIfEmpty: true });
-    return { series, meta };
-  }
-
-  _legend(V, meta) {
-    const box = this.shadowRoot.querySelector(".legend");
-    box.innerHTML = "";
-    meta.forEach((m, index) => {
-      if (m.hideIfEmpty || m.kind === "marker") return;
-      if ((m.kind === "class" || m.kind === "band") && !m.count) return;
-      const item = document.createElement("span");
-      const name = `series_${index}`;
-      if (this._hidden.has(name)) item.classList.add("off");
-      const swatch = document.createElement("i");
-      if (m.kind === "line") swatch.className = "line";
-      swatch.style.background = m.color;
-      item.appendChild(swatch);
-      item.appendChild(document.createTextNode(m.count !== undefined ? `${m.label} · ${m.count}` : m.label));
-      item.addEventListener("click", () => {
-        const seriesName = this._chart.w.globals.seriesNames[index];
-        this._chart.toggleSeries(seriesName);
-        if (this._hidden.has(name)) this._hidden.delete(name); else this._hidden.add(name);
-        item.classList.toggle("off");
-      });
-      box.appendChild(item);
-    });
-  }
-
-  _dynamicOptions(V, meta) {
-    const t = this._t();
-    const priceMaster = "cls_b";
-    const bandMaster = "act_c";
-    const prices = V.p.map((v) => v * V.unit.factor);
-    const lo = Math.min(0, ...prices);
-    const yaxis = meta.map((m, i) => {
-      if (m.kind === "band") {
-        return { seriesName: bandMaster, show: false, min: 0, max: BAND_MAX, opposite: true };
-      }
-      return {
-        seriesName: priceMaster,
-        show: i === 0,
-        min: lo < 0 ? Math.floor(lo) : 0,
-        forceNiceScale: true,
-        decimalsInFloat: V.unit.factor === 100 ? 0 : 2,
-        title: { text: V.unit.label },
-        labels: { formatter: (v) => (v === null || v === undefined ? "" : v.toFixed(V.unit.factor === 100 ? 0 : 2)) },
-      };
-    });
-    const now = Date.now();
-    return {
-      yaxis,
-      annotations: {
-        xaxis: [{
-          x: now, borderColor: "var(--primary-text-color)", strokeDashArray: 0,
-          label: { text: t.now, orientation: "horizontal", borderWidth: 0,
-            style: { background: "transparent", color: this._fg(), fontSize: "11px" } },
-        }],
-      },
-    };
-  }
-
-  _fg() {
-    if (this._config.bsfai_style) return BSFAI_TEXT;
-    return getComputedStyle(this).getPropertyValue("--primary-text-color").trim() || "#333";
-  }
-
-  _create(series, V) {
-    const meta = this._meta;
-    const el = this.shadowRoot.querySelector("#chart");
-    const isArea = (m) => m.kind === "class" || m.kind === "band";
-    const options = {
-      chart: {
-        type: "line", height: this._config.height, width: "100%",
-        foreColor: this._fg(), background: "transparent",
-        animations: { enabled: false },
-        zoom: { enabled: true, type: "x" },
-        toolbar: { show: true, autoSelected: "pan",
-          tools: { zoom: true, pan: true, reset: true, zoomin: false, zoomout: false, download: false, selection: false } },
-        redrawOnParentResize: true, redrawOnWindowResize: true,
-      },
-      theme: { mode: this._config.bsfai_style || this._hass.themes?.darkMode ? "dark" : "light" },
-      series,
-      colors: meta.map((m) => m.color),
-      stroke: {
-        width: meta.map((m) => (m.kind === "class" ? 3 : m.kind === "line" ? (m.dash === 14 ? 2 : 3) : 0)),
-        dashArray: meta.map((m) => (m.kind === "line" ? m.dash : 0)),
-        curve: meta.map((m) => (m.kind === "marker" ? "straight" : "stepline")),
-      },
-      // BSFAI-Stil: flache, halbtransparente Flaechen wie im BSFAI-Dashboard - ein
-      // Verlauf wirkt auf dem dunklen Grund trueb.
-      fill: this._config.bsfai_style
-        ? {
-          type: "solid",
-          opacity: meta.map((m) => (m.kind === "band" ? 0.85 : m.kind === "class" ? 0.36 : 1)),
-        }
-        : {
-          type: meta.map((m) => (m.kind === "class" ? "gradient" : "solid")),
-          opacity: meta.map((m) => (m.kind === "band" ? 0.85 : isArea(m) ? 1 : 1)),
-          gradient: { shade: "light", type: "vertical", shadeIntensity: 0.15, opacityFrom: 0.55, opacityTo: 0.05, stops: [0, 100] },
-        },
-      plotOptions: { bar: { columnWidth: "6%" } },
-      dataLabels: { enabled: false },
-      markers: { size: 0, hover: { size: 3 }, showNullDataPoints: false },
-      legend: { show: false },
-      grid: { borderColor: this._config.bsfai_style ? "#34383d" : "rgba(144,164,174,.35)", xaxis: { lines: { show: false } }, yaxis: { lines: { show: true } } },
-      xaxis: { type: "datetime", labels: { datetimeUTC: false }, tooltip: { enabled: false } },
-      tooltip: { shared: true, intersect: false, custom: ({ dataPointIndex }) => this._tooltip(dataPointIndex) },
-      ...this._dynamicOptions(V, meta),
-    };
-    const chart = new globalThis.ApexCharts(el, options);
-    this._chart = chart;
-    this._resizeTarget = el;
-    // Scheitert der Aufbau, das halbe Objekt verwerfen - sonst wirft jede
-    // spaetere Aktualisierung (forceYAxisUpdate) und das Diagramm kommt nie.
-    chart.render().catch((err) => {
-      if (this._chart === chart) this._chart = null;
-      console.warn("smartflow-preisampel: Diagramm-Aufbau fehlgeschlagen, neuer Versuch folgt", err);
-    });
-    this._observe();
-  }
-
-  /* ApexCharts misst seine Breite nur beim Aufbau. Sitzt die Karte da noch
-   * nicht fertig im Layout, bleibt das Diagramm zu schmal. Deshalb bei jeder
-   * Groessenaenderung nachziehen - das haelt es auch beim Fensterziehen mit. */
-  _observe() {
-    if (this._ro) this._ro.disconnect();
-    let last = 0;
-    this._ro = new ResizeObserver((entries) => {
-      const width = Math.floor(entries[0].contentRect.width);
-      if (!this._chart || !width || Math.abs(width - last) < 2) return;
-      last = width;
-      this._chart.updateOptions({ chart: { width } }, false, false, false);
-    });
-    this._ro.observe(this._resizeTarget);
-  }
-
-  _tooltip(i) {
-    const V = this._V;
-    const t = this._t();
-    if (!V || i === null || i === undefined || i < 0 || i >= V.n) return "";
-    const d = new Date(V.t0 + i * V.step);
-    const z = (n) => String(n).padStart(2, "0");
-    const k = V.cls[i];
-    const charge = k === "b" || k === "l";
-    const discharge = k === "h" || k === "p" || k === "x";
-    const row = (label, value, color, extra) =>
-      `<div style="display:flex;gap:12px;justify-content:space-between;${extra || ""}${color ? `color:${color};font-weight:600;` : "opacity:.75;"}"><span>${label}</span><span style="font-variant-numeric:tabular-nums;white-space:nowrap;">${value}</span></div>`;
-    let html = `<div style="padding:8px 11px;line-height:1.6;min-width:210px;max-width:320px;white-space:normal;color:var(--primary-text-color);background:var(--card-background-color);">`
-      + `<div style="opacity:.65;font-size:.9em;">${t.days[d.getDay()]} ${z(d.getDate())}.${z(d.getMonth() + 1)}. ${z(d.getHours())}:${z(d.getMinutes())}${V.sim ? ` · ${t.simulation}` : ""}</div>`
-      + `<div style="display:flex;gap:12px;justify-content:space-between;font-weight:600;"><span>${t.price} <span style="color:${this._c(k)};">${t.classes[k]}</span></span><span style="font-variant-numeric:tabular-nums;">${this._fmt(V.p[i], V.unit)}</span></div>`
-      + row(t.valley, this._fmt(V.valley[i], V.unit), charge ? this._c("act_c") : null)
-      + row(t.effective, this._fmt(V.effective[i], V.unit), discharge ? this._c("act_d") : null);
-    if (V.costOut !== null) {
-      const sep = "border-top:1px solid rgba(127,127,127,.3);margin-top:5px;padding-top:5px;";
-      const m = V.p[i] - V.costOut;
-      const pct = (x) => `${Math.round(x * 100)} %`;
-      html += row(t.cost, this._fmt(V.costOut, V.unit), null, sep)
-        + `<div style="opacity:.65;font-size:.85em;">${V.eff ? t.cost_eff(this._fmt(V.avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmt(V.avg, V.unit))}</div>`
-        + `<div style="display:flex;gap:12px;justify-content:space-between;font-weight:600;"><span>${t.margin_now}</span><span style="font-variant-numeric:tabular-nums;color:${this._marginColor(m)};">${this._fmtSigned(m, V.unit)}</span></div>`;
-    }
-    const act = this._config.show_history ? this._act : null;
-    if (act && i <= V.nowIndex) {
-      const a = act.states[i];
-      const sep = "border-top:1px solid rgba(127,127,127,.3);margin-top:5px;padding-top:5px;";
-      if (act.soc[i] !== null && act.soc[i] !== undefined) html += row(t.soc, `${Math.round(act.soc[i])} %`, null, sep);
-      if (a && a !== "-") html += row(t.did, t.act[a], this._c(`act_${a}`), act.soc[i] == null ? sep : "");
-      if (act.reasons[i]) html += `<div style="opacity:.75;font-size:.9em;">${act.reasons[i]}</div>`;
-    }
-    return `${html}</div>`;
-  }
-
-  /* Verlauf: was BSFAI getan hat, aus der normalen HA-Historie */
-  async _loadHistory() {
-    const st = this._state();
-    const L = st?.attributes?.ladder;
-    const ents = st?.attributes?.entities || {};
-    if (!L || !L.n || !ents.ai_status) return;
-    const ids = [ents.ai_status, ents.decision_reason, ents.soc].filter(Boolean);
-    const t0 = Date.parse(L.start);
-    const step = (L.step_min || 15) * 60000;
-    let result;
-    try {
-      result = await this._hass.callWS({
-        type: "history/history_during_period",
-        start_time: new Date(t0 - 6 * 3600 * 1000).toISOString(),
-        end_time: new Date().toISOString(),
-        entity_ids: ids,
-        minimal_response: true,
-        no_attributes: true,
-        significant_changes_only: false,
-      });
-    } catch (err) {
-      return;
-    }
-    const points = (id) => (result[id] || []).map((e) => ({ t: (e.lc ?? e.lu) * 1000, s: e.s }));
-    const status = points(ents.ai_status);
-    const reason = ents.decision_reason ? points(ents.decision_reason) : [];
-    const soc = ents.soc ? points(ents.soc) : [];
-    const reasonState = ents.decision_reason && this._hass.states[ents.decision_reason];
-    const label = (raw) => {
-      if (!raw || raw === "unknown" || raw === "unavailable") return "";
-      try { return reasonState && this._hass.formatEntityState ? this._hass.formatEntityState(reasonState, raw) : raw; }
-      catch (e) { return raw; }
-    };
-    const at = (list, when) => {
-      let found = null;
-      for (const p of list) { if (p.t <= when) found = p; else break; }
-      return found;
-    };
-    const states = [], reasons = [], socs = [];
-    for (let i = 0; i < L.n; i++) {
-      const mid = t0 + i * step + step / 2;
-      if (mid > Date.now()) { states.push(null); reasons.push(""); socs.push(null); continue; }
-      const s = at(status, mid);
-      states.push(s ? (AI_STATUS_ACT[s.s] || "-") : "-");
-      const r = at(reason, mid);
-      reasons.push(r ? label(r.s) : "");
-      const c = at(soc, mid);
-      const v = c ? parseFloat(c.s) : NaN;
-      socs.push(isNaN(v) ? null : v);
-    }
-    this._act = { states, reasons, soc: socs };
-    this._update();
-  }
-
-  /* Simulator */
   _regulators() {
-    const ents = this._state()?.attributes?.entities || {};
+    const ents = this._state()?.attributes?.entities || {}, t = this._t();
     return [
-      { key: "discount", entity: ents.valley_factor, label: this._t().discount },
-      { key: "markup", entity: ents.peak_factor, label: this._t().markup },
-      { key: "margin", entity: ents.profit_margin_pct, label: this._t().margin },
-      { key: "very_cheap", entity: ents.very_cheap_price, label: this._t().very_cheap },
-      { key: "very_expensive", entity: ents.very_expensive_threshold, label: this._t().very_expensive, optional: true },
+      { key: "discount", entity: ents.valley_factor, label: t.discount },
+      { key: "markup", entity: ents.peak_factor, label: t.markup },
+      { key: "margin", entity: ents.profit_margin_pct, label: t.margin },
+      { key: "very_cheap", entity: ents.very_cheap_price, label: t.very_cheap },
+      { key: "very_expensive", entity: ents.very_expensive_threshold, label: t.very_expensive, optional: true },
     ].filter((r) => !r.optional || (r.entity && this._hass?.states[r.entity]));
   }
 
   _setupSimulator() {
     const box = this.shadowRoot.querySelector(".sim");
-    if (!this._config.show_simulator) return;
+    if (!this._cfg.show_simulator || !this._state()) return;
     const regs = this._regulators();
     if (regs.some((r) => !r.entity || !this._hass.states[r.entity])) return;
-    box.hidden = false;
+    const btn = this.shadowRoot.querySelector(".simbtn");
+    btn.hidden = false;
+    const showSim = () => { box.hidden = !this._simOpen; btn.classList.toggle("on", this._simOpen); btn.textContent = `${this._t().simulation} ${this._simOpen ? "▴" : "▾"}`; };
+    btn.onclick = () => { this._simOpen = !this._simOpen; showSim(); };
+    showSim();
     this._sim = { on: false };
     const rows = box.querySelector(".rows");
     rows.innerHTML = "";
     for (const r of regs) {
-      const st = this._hass.states[r.entity];
-      const a = st.attributes;
+      const a = this._hass.states[r.entity].attributes;
       const row = document.createElement("div");
-      row.className = "row";
+      row.className = "row2";
       row.innerHTML = `<span></span><input type="range"><span class="val"></span>`;
       row.firstChild.textContent = r.label;
       const input = row.querySelector("input");
       input.min = a.min; input.step = a.step || 1;
-      // Sehr weite Bereiche (Marge bis 1000 %) waeren am Schieber unbedienbar.
       input.max = r.key === "margin" ? Math.min(a.max, 200) : a.max;
       input.dataset.key = r.key;
       input.addEventListener("input", () => {
@@ -974,18 +1364,11 @@ class SmartflowPreisampelCard extends HTMLElement {
       this._markDirty();
       this._update();
     });
-    box.querySelector(".reset").addEventListener("click", () => {
-      this._optNote = null;
-      this._syncSimulatorFromReal(true);
-      this._markDirty();
-      this._update();
-    });
+    box.querySelector(".reset").addEventListener("click", () => { this._optNote = null; this._syncSimulatorFromReal(true); this._markDirty(); this._update(); });
     box.querySelector(".apply").addEventListener("click", () => this._apply());
     box.querySelector(".optimize").addEventListener("click", () => this._optimize());
     this._syncSimulatorFromReal(true);
-    // Standard: Simulator an. Solange niemand schiebt, stehen die Schieber auf
-    // den echten Werten - das Bild ist dann identisch mit dem echten.
-    this._sim.on = this._config.simulation_on !== false;
+    this._sim.on = this._cfg.simulation_on !== false;
     sw.checked = this._sim.on;
     rows.classList.toggle("disabled", !this._sim.on);
   }
@@ -996,7 +1379,6 @@ class SmartflowPreisampelCard extends HTMLElement {
     return isNaN(v) ? null : v;
   }
 
-  /* Solange der Nutzer nicht schiebt, folgen die Schieber den echten Werten. */
   _syncSimulatorFromReal(force) {
     if (!this._sim) return;
     if (!force && this._sim.on && this._sim.touched) return;
@@ -1016,17 +1398,11 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (!input) return;
     const r = this._regulators().find((x) => x.key === key);
     const unit = this._hass.states[r.entity]?.attributes?.unit_of_measurement || "";
-    const v = this._sim[key];
-    const digits = (String(input.step).split(".")[1] || "").length;
-    let text = `${Number(v).toFixed(digits)} ${unit}`;
+    const v = this._sim[key], digits = (String(input.step).split(".")[1] || "").length;
+    let text = `${this._num(Number(v), digits)} ${unit}`;
     if (key === "margin") {
-      // Einstellhilfe: was die Prozente in Geld bedeuten. BSFAI schlaegt die
-      // Gewinnmarge beim Entladen auf den Ø Ladepreis auf, nicht auf den
-      // aktuellen Strompreis (decision_engine._compute_economic_discharge_threshold).
       const L = this._state()?.attributes?.ladder;
-      if (L && typeof L.avg_charge_price === "number") {
-        text += ` · ${this._fmt(L.avg_charge_price * v / 100, this._unit(L.currency))}`;
-      }
+      if (L && typeof L.avg_charge_price === "number") text += ` · ${this._fmtP(L.avg_charge_price * v / 100, this._unit(L.currency))}`;
     }
     input.parentElement.querySelector(".val").textContent = text;
   }
@@ -1047,114 +1423,39 @@ class SmartflowPreisampelCard extends HTMLElement {
     }
     this._sim.touched = false;
     this._markDirty();
+    this._applied = true;
     this._message(t.applied, "info");
-    setTimeout(() => this._message("", "info"), 4000);
+    setTimeout(() => { this._applied = false; this._message("", "info"); }, 4000);
   }
+
+  // ---------- Hilfen ----------
+  _num(v, d = 1) { return v == null || !isFinite(v) ? "–" : Number(v).toLocaleString(this._loc(), { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  _fmtP(value, unit) { return value == null || isNaN(value) ? "—" : `${this._num(value * unit.factor, unit.digits)} ${unit.label}`; }
+  _fmtSigned(value, unit) { const s = this._fmtP(Math.abs(value), unit); return value >= 0 ? `+${s}` : `−${s}`; }
+  _money(value, currency) {
+    const sign = value < 0 ? "−" : "", num = this._num(Math.abs(value), 2);
+    return currency === "EUR" ? `${sign}${num} €` : `${sign}${num} ${currency}`;
+  }
+  _esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  _el(tag, attrs, parent) {
+    const e = document.createElementNS(PA_SVG, tag);
+    for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  _txt(parent, x, y, s, attrs = {}) { const e = this._el("text", { x, y, ...attrs }, parent); e.textContent = s; return e; }
 }
 
-class SmartflowPreisampelCardEditor extends HTMLElement {
-  setConfig(config) {
-    this._config = config;
-    this._draw();
-  }
-
-  set hass(hass) {
-    this._hass = hass;
-    this._draw();
-  }
-
-  _draw() {
-    if (!this._hass || !this._config) return;
-    const T = TEXT[lang(this._hass)];
-    const t = T.editor;
-    const labels = { ...t, ...T.classes };
-    for (const key of LINE_ORDER) labels[key] = T[key];
-    for (const k of ACT_ORDER) labels[`act_${k}`] = `${T.did}: ${T.act[k]}`;
-    if (!this._form) {
-      this._form = document.createElement("ha-form");
-      this._form.computeLabel = (schema) => labels[schema.name] || schema.name;
-      this._form.addEventListener("value-changed", (ev) => {
-        this._config = this._clean(ev.detail.value, this._config);
-        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
-      });
-      this.appendChild(this._form);
-    }
-    // Der Farbwaehler zeigt immer die wirksame Farbe, also Standard (des
-    // gewaehlten Stils) oder eigene.
-    const base = palette(this._config.bsfai_style);
-    const colors = {};
-    for (const key of Object.keys(DEFAULT_COLORS)) {
-      const own = (this._config.colors || {})[key];
-      colors[key] = Array.isArray(own) ? own : fromHex(toHex(own) || base[key]);
-    }
-    const color = (name) => ({ name, selector: { color_rgb: {} } });
-    this._form.hass = this._hass;
-    this._form.data = { height: 420, show_history: true, show_simulator: true, simulation_on: true, ...this._config, colors };
-    this._form.schema = [
-      { name: "entity", required: true, selector: { entity: { filter: { integration: "smartflow_preisampel", domain: "sensor" } } } },
-      { name: "title", selector: { text: {} } },
-      { name: "height", selector: { number: { min: 250, max: 900, step: 10, mode: "box", unit_of_measurement: "px" } } },
-      { name: "bsfai_style", selector: { boolean: {} } },
-      { name: "show_history", selector: { boolean: {} } },
-      { name: "show_simulator", selector: { boolean: {} } },
-      { name: "simulation_on", selector: { boolean: {} } },
-      {
-        type: "expandable", name: "colors", title: t.colors, icon: "mdi:palette",
-        schema: [...CLASS_ORDER, ...LINE_ORDER, ...ACT_ORDER.map((k) => `act_${k}`)].map(color),
-      },
-    ];
-  }
-
-  /* Nur Farben speichern, die vom Standard abweichen - sonst stuende nach jeder
-   * Aenderung die komplette Farbtabelle in der Kartenkonfiguration.
-   * Beim Umschalten des Stils liefert das Formular noch die Standardfarben des
-   * ALTEN Stils mit; die sind keine eigenen Farben und fallen ebenfalls weg. */
-  _clean(config, previous) {
-    const out = { ...config };
-    const own = {};
-    const now = palette(config.bsfai_style);
-    const before = palette(previous?.bsfai_style);
-    for (const [key, value] of Object.entries(config.colors || {})) {
-      const hex = toHex(value);
-      if (hex && hex.toLowerCase() !== now[key] && hex.toLowerCase() !== before[key]) own[key] = hex;
-    }
-    if (Object.keys(own).length) out.colors = own; else delete out.colors;
-    return out;
-  }
-}
-
-/*
- * Registrierung erst, wenn das HA-Frontend steht.
- *
- * Die Integration laedt diese Datei als extra_module_url - sie kommt damit oft
- * VOR dem HA-Kern an. Der Kern installiert beim Start einen Polyfill fuer
- * "scoped custom element registries", der window.customElements durch eine
- * eigene Registry ersetzt. Was vorher definiert wurde, kennt deren get() nicht:
- * HA meldet dann "Custom element doesn't exist", obwohl die Klasse nativ
- * registriert ist - je nach Ladereihenfolge bei jedem 2. bis 4. Laden.
- * Sobald "home-assistant" in der (dann gueltigen) Registry steht, ist der
- * Polyfill sicher aktiv. Nach 15 s wird trotzdem registriert, damit die Karte
- * auch ausserhalb der normalen HA-Oberflaeche funktioniert.
- */
-function register() {
-  if (!customElements.get(CARD)) customElements.define(CARD, SmartflowPreisampelCard);
-  if (!customElements.get(EDITOR)) customElements.define(EDITOR, SmartflowPreisampelCardEditor);
+/* Registrierung erst, wenn das HA-Frontend steht (Gründe siehe Preisampel 1.1: Scoped-Registry-Polyfill). */
+function paRegister() {
+  if (!customElements.get(PA_TAG)) customElements.define(PA_TAG, SmartflowPreisampelCard);
   window.customCards = window.customCards || [];
-  if (!window.customCards.some((c) => c.type === CARD)) {
-    window.customCards.push({
-      type: CARD,
-      name: "SmartFlow Preisampel",
-      description: "Price levels, thresholds and decisions of Battery SmartFlow AI, with simulator.",
-      preview: false,
-    });
+  if (!window.customCards.some((c) => c.type === PA_TAG)) {
+    window.customCards.push({ type: PA_TAG, name: "SmartFlow Preisampel", description: "Preisstufen, Schwellen und Verlauf von Battery SmartFlow AI – mit Ladestand, Netzbezug und PV.", preview: false });
   }
-  console.info(`%c SMARTFLOW-PREISAMPEL %c v${VERSION} `, "background:#16a34a;color:#fff;border-radius:3px 0 0 3px", "background:#334155;color:#fff;border-radius:0 3px 3px 0");
+  console.info(`%c SMARTFLOW-PREISAMPEL %c ${PA_VERSION} `, "background:#3ee08f;color:#0b2a47;font-weight:600", "background:#0b2a47;color:#eaf6ff");
 }
-
 (function waitForFrontend(started) {
-  if (window.customElements.get("home-assistant") || Date.now() - started > 15000) {
-    register();
-    return;
-  }
+  if (window.customElements.get("home-assistant") || Date.now() - started > 15000) { paRegister(); return; }
   setTimeout(() => waitForFrontend(started), 25);
 })(Date.now());

@@ -28,6 +28,26 @@ OPTIONAL_REGULATOR_KEYS = ("very_expensive_threshold",)
 # BSFAI-Sensoren, deren Historie der Verlaufsbalken braucht.
 STATUS_SENSOR_KEYS = ("ai_status", "decision_reason")
 
+# Messsensoren, die der Nutzer in BSFAI eingetragen hat. Die Ampel liest sie nur
+# aus BSFAIs Einstellung und reicht die entity_ids an die Karte weiter (Akku-,
+# Netz- und PV-Anzeige) - sie fragt nichts davon selbst ab. Alle optional:
+# leer, wenn BSFAI den Wert anders bekommt (z. B. Shelly direkt oder nativ).
+#   battery_power   Akku-AC-Leistung in W, + = Entladen, - = Laden (wie BSFAI)
+#   grid_power      Liste von Netzleistungen in W, + = Bezug, - = Einspeisung;
+#                   die Summe ist die Netzleistung (wie BSFAI rechnet)
+#   grid_import     Liste von Bezugsleistungen in W (BSFAI "split"), Summe = Bezug
+#   pv              Liste von PV-Leistungen in W, Summe = PV
+#   additional_battery_charge / _discharge   die beiden Sperr-Sensoren von BSFAI
+#                   ("Entladen/Laden sperren, wenn aktiv"), Leistung in W
+MEASUREMENT_KEYS = (
+    "battery_power",
+    "grid_power",
+    "grid_import",
+    "pv",
+    "additional_battery_charge",
+    "additional_battery_discharge",
+)
+
 # BSFAI-Defaults (const.py 5.1.2) als letzte Rueckfallebene.
 DEFAULT_VALLEY_FACTOR = 0.85
 DEFAULT_PEAK_FACTOR = 1.35

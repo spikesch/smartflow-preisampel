@@ -10,26 +10,52 @@
 
 Die Preisampel zeigt als Diagramm, wie Battery SmartFlow AI (kurz BSFAI) die kommenden Strompreise
 einstuft – von „sehr billig“ bis „sehr teuer“ – und mit welchen Schwellen es lädt und entlädt.
+Dazu zeigt sie den Ladestand deiner Akkus, den Netzbezug je Stunde und die PV-Leistung.
 Mit dem eingebauten Simulator probierst du die Preis-Regler von BSFAI aus, ohne dass sich an der
 Steuerung etwas ändert.
 
 ## So sieht sie aus
 
-Zwei Stile, im Karten-Editor per Schalter umschaltbar:
+**Wattrio** (Standard) – passend zum Design von [Wattrio](https://github.com/spikesch/energiefluss): tiefblaue Karte mit Glas-Optik, die Netzbezug-Balken als Glasstäbe
 
-**Standard** – folgt dem Design deines Dashboards (hell oder dunkel)
+![Preisampel in der Farbwelt Wattrio](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-wattrio-de.png)
 
-![Preisampel im Standard-Stil](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-standard-de.png)
+Ein Tipp auf einen Netzbezug-Balken zeigt, wohin der Strom dieser Stunde ging:
 
-**BSFAI-Stil** – immer dunkel, in den Farben des Dashboards von Battery SmartFlow AI
+![Antippen eines Netzbezug-Balkens](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-wattrio-de-klick.png)
 
-![Preisampel im BSFAI-Stil](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-bsfai-de.png)
+**Neon** – dunkel, mit kräftigen Ampelfarben
+
+![Preisampel in der Farbwelt Neon](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-neon-de.png)
+
+**BSFAI** – in den Farben des Dashboards von Battery SmartFlow AI
+
+![Preisampel in der Farbwelt BSFAI](https://raw.githubusercontent.com/spikesch/smartflow-preisampel/main/docs/preisampel-bsfai-de.png)
+
+Die Bilder zeigen Beispieldaten mit zwei Akkus. Die Farbwelt wählst du im Karten-Editor.
+
+## Neu in 2.0
+
+- **Ladestand-Kurve** des Akkus, den BSFAI steuert, mit eigener Achse rechts (0–100 %)
+- **Weitere Ladestand-Linien**: einen beliebigen Ladestand-Sensor eintragen, z. B. für einen zweiten Akku
+- **Netzbezug-Balken** je Stunde in kWh. Ein Tipp darauf zeigt, was gekauft wurde, was es ungefähr gekostet hat und
+  **wohin es ging** – geschätzt aufgeteilt auf die Akkus und das Haus, z. B. „1,62 kWh: 0,90 in Akku 2, 0,38 in Zendure, 0,35 ins Haus“
+- **PV-Kurve** mit der aktuellen Leistung
+- **Akku-2-Leiste**: Hast du in BSFAI die Sperr-Sensoren eines zweiten Akkus eingetragen, zeigt eine zweite Leiste unter
+  der BSFAI-Leiste, wann er geladen und entladen hat
+- **Drei Farbwelten**: Wattrio, Neon und BSFAI
+- **Eigenes Diagramm** – die Karte braucht kein apexcharts-card mehr
+
+Die Sensoren für Ladestand, Akkuleistung, Netz und PV holt sich die Preisampel aus deiner BSFAI-Einstellung.
+Du musst nichts zusätzlich eintragen.
 
 ## Was sie zeigt
 
 - **Preisstufen** als Farbflächen je 15-Minuten-Abschnitt: sehr billig · Talpreis · neutral · teuer · Peak · sehr teuer
-- **Schwellen** als Linien: Ladeschwelle (Tal), Entladeschwelle, Peak-Schwelle sowie die festen Sehr-billig- und Sehr-teuer-Schwellen
-- **Verlauf**: ein Balken darunter zeigt, was BSFAI tatsächlich getan hat (lädt · entlädt · bereit), der Tooltip zusätzlich den Ladestand
+- **Schwellen** als Linien: Ladeschwelle (Tal), Entladeschwelle, Peak-Schwelle sowie die festen Sehr-billig- und Sehr-teuer-Schwellen.
+  Ein Tipp auf einen Eintrag der Legende blendet ihn ein oder aus
+- **Verlauf**: eine Leiste unter dem Diagramm zeigt, was BSFAI tatsächlich getan hat (lädt · entlädt · bereit)
+- **Ladestand, Netzbezug und PV** (siehe [Neu in 2.0](#neu-in-20))
 - **Simulator** mit fünf Schiebern: Talpreis-Abschlag, Peakpreis-Aufschlag, Gewinnmarge, Sehr-billig- und Sehr-teuer-Schwelle.
   Hat die BSFAI-Version keine Sehr-teuer-Schwelle, entfallen Stufe „sehr teuer“, ihre Linie und ihr Schieber; der Rest arbeitet unverändert.
   Darüber die **Ersparnis** über der Entladeschwelle je kWh und insgesamt in € – mit den echten und den Schieberwerten –
@@ -38,7 +64,6 @@ Zwei Stile, im Karten-Editor per Schalter umschaltbar:
   Erst **„In BSFAI übernehmen“** schreibt die geänderten Werte – nach einer Rückfrage – in die Regler von BSFAI.
 - **Ersparnis** in der Kopfzeile und im Tooltip, am Schieber „Gewinnmarge“ zusätzlich der Betrag in ct (siehe [Was bedeutet die Ersparnis?](#was-bedeutet-die-ersparnis))
 - **Sensor „Preisstufe“** mit der aktuellen Stufe, z. B. für eigene Automationen
-- **Zwei Stile**: Standard (folgt dem HA-Design) oder BSFAI-Stil (dunkel wie das Dashboard von Battery SmartFlow AI)
 - **Selbsttest**: Die Preisampel vergleicht ihre Schwellen laufend mit den Live-Werten von BSFAI und warnt auf der Karte,
   falls eine BSFAI-Version anders rechnet
 
@@ -46,24 +71,32 @@ Die Preisampel ist eine reine Anzeige. Sie trifft keine eigenen Entscheidungen u
 lädt: BSFAI berücksichtigt weit mehr als die Preisschwellen (PV-Überschuss, Ladestand, Lernplanung …).
 Liegt ein Preis unter der Ladeschwelle, heißt das also nicht zwingend, dass BSFAI dann auch lädt.
 
+### Wohin ging der Kauf?
+
+Die Aufteilung im Fenster eines Netzbezug-Balkens ist eine **Schätzung** aus den Messwerten in Home Assistant,
+gerechnet in 5-Minuten-Schritten: PV deckt zuerst das Haus, PV-Überschuss lädt die Akkus, den Rest der Ladung liefert
+das Netz – aufgeteilt nach dem Anteil, den jeder Akku in diesen 5 Minuten geladen hat. Was vom Netzbezug übrig bleibt,
+ging ins Haus. Die Werte sind keine Abrechnung und nicht als Nachweis gegenüber dem Energieversorger geeignet.
+
+Einzelne Verbraucher kennt die Preisampel nicht – sie sieht nur, was BSFAI sieht.
+
 ## Voraussetzungen
 
 - Home Assistant 2024.10 oder neuer
 - [Battery SmartFlow AI](https://github.com/PalmManiac/battery-smartflow-ai), eingerichtet und laufend
-  (getestet mit 5.1.x und 5.2.x, zuletzt 5.2.6)
-- [apexcharts-card](https://github.com/RomRider/apexcharts-card) aus HACS – die Preisampel nutzt die
-  Diagramm-Bibliothek, die apexcharts-card mitbringt
+  (getestet mit 5.1.x und 5.2.x, zuletzt 5.2.6; mit 6.0 geprüft, auch mit Energie-Bereichen aus mehreren Sensoren)
+- Für Ladestand-, Netz- und PV-Kurven: die Sensoren sollten vom Recorder aufgezeichnet werden (Standard in Home Assistant)
 
 Preise, Währung und Regler kommen aus deiner BSFAI-Instanz. Welcher Strompreis-Anbieter dahintersteht
 (Tibber, Nord Pool, EPEX, aWATTar …), spielt keine Rolle, solange BSFAI ihn versteht.
 
 ## Installation
 
-### Über HACS (benutzerdefiniertes Repository)
+### Über HACS
 
-1. HACS öffnen → Menü ⋮ → **Benutzerdefinierte Repositories**
-2. `https://github.com/spikesch/smartflow-preisampel` eintragen, Typ **Integration**
-3. **SmartFlow Preisampel** herunterladen und Home Assistant neu starten
+1. In HACS nach **SmartFlow Preisampel** suchen. Ist sie dort noch nicht zu finden: Menü ⋮ →
+   **Benutzerdefinierte Repositories** → `https://github.com/spikesch/smartflow-preisampel` eintragen, Typ **Integration**
+2. **SmartFlow Preisampel** herunterladen und Home Assistant neu starten
 
 ### Von Hand
 
@@ -83,21 +116,39 @@ Eine Dashboard-Ressource musst du nicht anlegen, die Integration lädt die Karte
 ```yaml
 type: custom:smartflow-preisampel-card
 entity: sensor.preisampel_battery_smartflow_ai_preisstufe
+theme: wattrio
+extra_soc: sensor.akku_2_ladestand
+extra_soc_name: Akku 2
 ```
 
 | Option | Standard | Bedeutung |
 |---|---|---|
 | `entity` | – | Preisstufen-Sensor der Preisampel (Pflicht) |
 | `title` | „Preisampel“ | Überschrift der Karte |
-| `height` | `420` | Höhe des Diagramms in Pixel (250–900) |
-| `bsfai_style` | `false` | **BSFAI-Stil**: dunkle Karte mit den Farben aus dem Dashboard von Battery SmartFlow AI, unabhängig vom HA-Design |
-| `show_history` | `true` | Verlaufsbalken anzeigen (was BSFAI getan hat) |
+| `theme` | `wattrio` | Farbwelt: `wattrio`, `neon` oder `bsfai` |
+| `height` | `340` | Höhe des Diagramms in Pixel (250–900) |
+| `show_history` | `true` | Verlaufsleiste anzeigen (was BSFAI getan hat) |
 | `show_simulator` | `true` | Simulator anzeigen |
 | `simulation_on` | `true` | Simulator beim Öffnen eingeschaltet |
-| `colors` | – | Eigene Farben als Hex-Werte, im Karten-Editor unter „Farben“ – gelten in beiden Stilen |
+| `extra_soc` | – | Zusätzlicher Ladestand-Sensor, wird als eigene Linie gezeichnet |
+| `extra_soc_name` | Name des Sensors | Name dieser Linie |
+| `soc_lines` | – | Mehrere zusätzliche Linien: Liste aus Sensoren oder aus Einträgen mit `entity` und `name` |
+| `second_name` | „Akku 2“ | Name des zweiten Akkus aus den Sperr-Sensoren von BSFAI |
+| `battery_power` | wie in BSFAI | Akkuleistung in W (+ = Entladen), nur wenn du einen anderen Sensor willst |
+| `grid_power` | wie in BSFAI | Netzleistung in W (+ = Bezug), ein Sensor oder eine Liste |
+| `pv_power` | wie in BSFAI | PV-Leistung in W, ein Sensor oder eine Liste |
+| `wattrio` | `false` | Akkus, Netzbezug und PV aus [Wattrio](https://github.com/spikesch/energiefluss) statt aus BSFAI |
 
-Farb-Schlüssel: `b` `l` `m` `h` `p` `x` (Preisstufen), `valley` `effective` `peak` `very_cheap` `very_expensive`
-(Linien), `act_c` `act_d` `act_i` (Verlauf: lädt, entlädt, bereit).
+Die Karte folgt der Sprache von Home Assistant (Deutsch oder Englisch).
+
+### Umstieg von 1.x
+
+- Die Karte zeichnet jetzt selbst – **apexcharts-card wird nicht mehr gebraucht**.
+- `bsfai_style: true` wählt automatisch die Farbwelt BSFAI. Den hellen Stil „Standard“ gibt es nicht mehr, alle
+  Farbwelten sind dunkel.
+- **Eigene Farben** (`colors`) gibt es vorerst nicht mehr; der Eintrag wird ignoriert. Wer sie vermisst, bitte
+  [melden](https://github.com/spikesch/smartflow-preisampel/issues).
+- Die übrigen Optionen bleiben gültig.
 
 ## Wie die Schwellen entstehen
 
@@ -224,12 +275,19 @@ Beides bitte an ein [Issue](https://github.com/spikesch/smartflow-preisampel/iss
 `tests/harness/` ist ein Prüfstand, der die Karte ohne Home Assistant im Browser zeigt:
 
 ```bash
-HA_URL=http://homeassistant.local:8123 HA_TOKEN=<langlebiger Token> python tests/harness/make_snapshot.py
 python -m http.server 8765
 ```
 
-Dann `http://localhost:8765/tests/harness/index.html` öffnen (`?lang=en` für Englisch).
-`snapshot.json` enthält deine echten Daten und wird nicht eingecheckt.
+Dann `http://localhost:8765/tests/harness/index.html?snap=demo` öffnen – mit Beispieldaten aus `demo.json`
+(neu erzeugen mit `python tests/harness/make_demo.py`). Weitere Parameter: `theme=wattrio|neon|bsfai`, `lang=en`.
+
+Mit den eigenen Daten:
+
+```bash
+HA_URL=http://homeassistant.local:8123 HA_TOKEN=<langlebiger Token> python tests/harness/make_snapshot.py
+```
+
+Dann `index.html` ohne `snap` öffnen. `snapshot.json` enthält deine echten Daten und wird nicht eingecheckt.
 
 ## Danke & Lizenz
 
