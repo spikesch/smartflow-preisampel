@@ -42,7 +42,7 @@ Die Bilder zeigen Beispieldaten mit zwei Akkus. Die Farbwelt wählst du im Karte
   **wohin es ging** – geschätzt aufgeteilt auf die Akkus und das Haus, z. B. „1,62 kWh: 0,90 in Akku 2, 0,38 in Zendure, 0,35 ins Haus“
 - **PV-Kurve** mit der aktuellen Leistung
 - **Akku-2-Leiste**: Hast du in BSFAI die Sperr-Sensoren eines zweiten Akkus eingetragen, zeigt eine zweite Leiste unter
-  der BSFAI-Leiste, wann er geladen und entladen hat
+  der BSFAI-Leiste, wann er geladen und entladen hat. Beide Leisten tragen dann die Namen der Akkus
 - **Drei Farbwelten**: Wattrio, Neon und BSFAI
 - **Eigenes Diagramm** – die Karte braucht kein apexcharts-card mehr
 
@@ -127,6 +127,7 @@ extra_soc_name: Akku 2
 | `title` | „Preisampel“ | Überschrift der Karte |
 | `theme` | `wattrio` | Farbwelt: `wattrio`, `neon` oder `bsfai` |
 | `height` | `340` | Höhe des Diagramms in Pixel (250–900) |
+| `battery_name` | Name des Ladestand-Sensors | Name des Akkus, den BSFAI steuert – an der Linie und, wenn es einen zweiten Akku gibt, an der Verlaufsleiste |
 | `show_history` | `true` | Verlaufsleiste anzeigen (was BSFAI getan hat) |
 | `show_simulator` | `true` | Simulator anzeigen |
 | `simulation_on` | `true` | Simulator beim Öffnen eingeschaltet |

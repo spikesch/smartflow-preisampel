@@ -41,7 +41,7 @@ The pictures show sample data with two batteries. You choose the colour scheme i
   an estimated split between the batteries and the house, e.g. “1.62 kWh: 0.90 into battery 2, 0.38 into Zendure, 0.35 into the house”
 - **PV curve** with the current power
 - **Battery 2 strip**: if you entered the blocking sensors of a second battery in BSFAI, a second strip below the BSFAI
-  strip shows when it charged and discharged
+  strip shows when it charged and discharged. Both strips then carry the battery names
 - **Three colour schemes**: Wattrio, Neon and BSFAI
 - **Own chart** – the card no longer needs apexcharts-card
 
@@ -126,6 +126,7 @@ extra_soc_name: Battery 2
 | `title` | “Price traffic light” | Card title |
 | `theme` | `wattrio` | Colour scheme: `wattrio`, `neon` or `bsfai` |
 | `height` | `340` | Chart height in pixels (250–900) |
+| `battery_name` | name of the state of charge sensor | Name of the battery BSFAI controls – on its line and, if there is a second battery, on the history strip |
 | `show_history` | `true` | Show the history strip (what BSFAI did) |
 | `show_simulator` | `true` | Show the simulator |
 | `simulation_on` | `true` | Simulator switched on when the card opens |

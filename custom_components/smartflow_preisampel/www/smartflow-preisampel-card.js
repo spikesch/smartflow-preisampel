@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.0.0";
+const PA_VERSION = "2.0.1";
 const PA_TAG = "smartflow-preisampel-card";
 
 const PA_TEXT = {
@@ -211,6 +211,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       wattrio: "Akkus, Netzbezug und PV aus Wattrio Energiefluss statt aus BSFAI",
       show_history: "Verlauf anzeigen (was BSFAI getan hat)", show_simulator: "Simulator anzeigen", simulation_on: "Simulator beim Öffnen eingeschaltet",
       battery_power: "Akku-Leistung (W, + = Entladen)", grid_power: "Netzleistung (W, + = Bezug)", pv_power: "PV-Leistung (W)",
+      battery_name: "Name des BSFAI-Akkus (leer = Name des Ladestand-Sensors)",
       second_name: "Name", extra_soc: "Ladestand-Sensor", extra_soc_name: "Name der Linie",
       own: "Sensoren selbst wählen (leer = wie in BSFAI eingestellt)", second: "Zweiter Akku (Sperr-Sensoren von BSFAI)", extra: "Zusätzliche Ladestand-Linie",
     } : {
@@ -218,6 +219,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       wattrio: "Batteries, grid import and PV from Wattrio Energiefluss instead of BSFAI",
       show_history: "Show history (what BSFAI did)", show_simulator: "Show simulator", simulation_on: "Simulator switched on when opened",
       battery_power: "Battery power (W, + = discharging)", grid_power: "Grid power (W, + = import)", pv_power: "PV power (W)",
+      battery_name: "Name of the BSFAI battery (empty = name of the state of charge sensor)",
       second_name: "Name", extra_soc: "State of charge sensor", extra_soc_name: "Line name",
       own: "Choose sensors yourself (empty = as set up in BSFAI)", second: "Second battery (BSFAI blocking sensors)", extra: "Additional state of charge line",
     };
@@ -229,6 +231,7 @@ class SmartflowPreisampelCard extends HTMLElement {
           { name: "theme", selector: { select: { mode: "dropdown", options: [{ value: "wattrio", label: "Wattrio" }, { value: "neon", label: "Neon" }, { value: "bsfai", label: "BSFAI" }] } } },
           { name: "height", selector: { number: { min: 250, max: 900, step: 10, mode: "box" } } },
         ] },
+        { name: "battery_name", selector: { text: {} } },
         { name: "show_history", selector: { boolean: {} } },
         { name: "show_simulator", selector: { boolean: {} } },
         { name: "simulation_on", selector: { boolean: {} } },
@@ -723,7 +726,10 @@ class SmartflowPreisampelCard extends HTMLElement {
     const act2 = c.show_history && this._act2 && vis("act") ? this._act2 : null;
     const H = c.height, stripH = c.show_history && this._act ? (this._act2 ? 26 : 17) : 0;
     // linker Rand: Platz für den Namen von Akku 2 am Verlaufsstreifen (bis 12 Zeichen)
-    const lab2 = stripH && this._act2 ? Math.min(12, this._act2.name.length) : 0;
+    // Mit Akku 2 trägt der BSFAI-Streifen den Namen des BSFAI-Akkus, sonst „BSFAI“
+    const cut = (s) => (s.length > 12 ? s.slice(0, 11) + "…" : s);
+    const lab1 = cut((stripH && this._act2 && src && src.batteries && src.batteries[0] && src.batteries[0].name) || t.did);
+    const lab2 = stripH && this._act2 ? Math.min(12, Math.max(this._act2.name.length, lab1.length)) : 0;
     const x0 = 44 + Math.max(0, lab2 - 7) * 5, x1 = W - (bats.length ? 40 : 10), y0 = 18, y1 = H - 26 - stripH;
     const X = (s) => x0 + (s - t0) / (t1 - t0) * (x1 - x0);
     const slotT = (i) => t0 + i * step;
@@ -930,7 +936,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     // Verlauf unter dem Grafen: was BSFAI getan hat
     if (stripH) {
       const ys = y1 + 9, bh = 5;
-      this._txt(g, x0 - 6, ys + 5, t.did, { class: "ax", "text-anchor": "end", "font-size": 9 });
+      this._txt(g, x0 - 6, ys + 5, lab1, { class: "ax", "text-anchor": "end", "font-size": 9 });
       this._el("rect", { x: x0, y: ys, width: Math.max(0, Math.min(X(now), x1) - x0), height: bh, rx: 2.5, fill: T.grid }, g);
       const band = (states, yy) => {
         let a = null;
@@ -949,7 +955,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       };
       if (act) band(act.states, ys);
       if (this._act2) {
-        const y2 = ys + 9, nm = this._act2.name.length > 12 ? this._act2.name.slice(0, 11) + "…" : this._act2.name;
+        const y2 = ys + 9, nm = cut(this._act2.name);
         this._txt(g, x0 - 6, y2 + 5, nm, { class: "ax", "text-anchor": "end", "font-size": 9 });
         this._el("rect", { x: x0, y: y2, width: Math.max(0, Math.min(X(now), x1) - x0), height: bh, rx: 2.5, fill: T.grid }, g);
         if (act2) band(act2.states, y2);
