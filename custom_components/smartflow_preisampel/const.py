@@ -48,6 +48,10 @@ MEASUREMENT_KEYS = (
     "additional_battery_discharge",
 )
 
+# Sensoren, die BSFAI 6 bei direkter Anbindung des Zendure-Geraets selbst anlegt
+# (unique_id-Suffix): Ladestand, Akkuleistung (+ = Entladen), PV am Geraet.
+NATIVE_SENSOR_KEYS = ("soc_pct", "power_w", "pv_power_w")
+
 # BSFAI-Defaults (const.py 5.1.2) als letzte Rueckfallebene.
 DEFAULT_VALLEY_FACTOR = 0.85
 DEFAULT_PEAK_FACTOR = 1.35

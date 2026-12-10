@@ -11,7 +11,9 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.0.1";
+const PA_VERSION = "2.0.2";
+// Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
+const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 const PA_TAG = "smartflow-preisampel-card";
 
 const PA_TEXT = {
@@ -41,7 +43,9 @@ const PA_TEXT = {
     optimize_title: "Stellt Peakpreis-Aufschlag und Talpreis-Abschlag so ein, dass die geschätzte Ersparnis bis zum Ende der Preisvorschau am größten ist. Nur in der Simulation – BSFAI ändert sich erst mit „In BSFAI übernehmen“.",
     optimize_result: (end, before, after) => `Optimiert auf die Preise bis ${end}: geschätzte Ersparnis ${before} → ${after}. Wirkt erst nach „In BSFAI übernehmen“.`,
     optimize_same: (end) => `Für die Preise bis ${end} sind die Werte schon optimal.`,
-    optimize_missing: "Zum Optimieren fehlen noch Akkudaten von BSFAI (Akkugröße, Ladestand, Grundlast).",
+    optimize_missing: (list) => `Zum Optimieren fehlt noch von BSFAI: ${list}.`,
+    missing: { price: "aktueller Preis", avg: "Ø Ladepreis", capacity_kwh: "Akkugröße", soc: "Ladestand", soc_min: "min. Ladestand", soc_max: "max. Ladestand",
+      max_charge_w: "Ladeleistung", max_discharge_w: "Entladeleistung", base_load_w: "Grundlast" },
     cost: "Akku-Strom kostet",
     cost_eff: (avg, eff) => `Ø Ladepreis ${avg} ÷ Wirkungsgrad ${eff}`,
     cost_no_eff: (avg) => `Ø Ladepreis ${avg}, ohne Ladeverluste (noch zu wenig Messwerte)`,
@@ -79,7 +83,9 @@ const PA_TEXT = {
     optimize_title: "Sets peak markup and valley discount so that the estimated saving until the end of the price forecast is highest. Simulation only – BSFAI only changes when you press “Apply to BSFAI”.",
     optimize_result: (end, before, after) => `Optimised for the prices until ${end}: estimated saving ${before} → ${after}. Takes effect only after “Apply to BSFAI”.`,
     optimize_same: (end) => `For the prices until ${end} the values are already optimal.`,
-    optimize_missing: "Optimising needs battery data from BSFAI (capacity, state of charge, base load).",
+    optimize_missing: (list) => `Optimising still needs from BSFAI: ${list}.`,
+    missing: { price: "current price", avg: "average charge price", capacity_kwh: "battery capacity", soc: "state of charge", soc_min: "min. state of charge", soc_max: "max. state of charge",
+      max_charge_w: "charge power", max_discharge_w: "discharge power", base_load_w: "base load" },
     cost: "Battery energy costs",
     cost_eff: (avg, eff) => `avg. charge price ${avg} ÷ efficiency ${eff}`,
     cost_no_eff: (avg) => `avg. charge price ${avg}, without losses (not enough data yet)`,
@@ -563,7 +569,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     const fn = (e) => (e && hass.states[e] && hass.states[e].attributes.friendly_name) || null;
     if (!r.wattrio) {
       if (ents.soc) {
-        const nm = c.battery_name || (fn(ents.soc) || "").replace(/[\s_-]*(soc|ladezustand|state of charge|ladestand)\s*$/i, "").replace(/_/g, " ").trim() || t.bsfai_soc;
+        const nm = c.battery_name || (fn(ents.soc) || "").replace(/[\s_-]*(soc|ladezustand|state of charge|ladestand|laadstatus|état de charge)\s*$/i, "").replace(/_/g, " ").trim() || t.bsfai_soc;
         r.batteries = [{ entity: ents.soc, name: nm, power: c.battery_power || ents.battery_power || null, sign: -1 }];
       }
       // Netz wie in BSFAI: Netzleistungen mit Vorzeichen (+ Bezug, Summe) oder eigene Bezugssensoren.
@@ -595,7 +601,10 @@ class SmartflowPreisampelCard extends HTMLElement {
       const t0 = Date.parse(L.start) / 1000, now = Date.now() / 1000, step = (L.step_min || 15) * 60;
       const iso = (s) => new Date(s * 1000).toISOString();
       const rng = { start_time: iso(t0), end_time: iso(now) };
-      const src = this._src || (this._src = await this._resolve());
+      // BSFAI findet ein direkt angebundenes Gerät erst nach dem Start – kommen Sensoren dazu, Quellen neu bestimmen
+      const srcKey = JSON.stringify(ents);
+      if (!this._src || this._srcKey !== srcKey) { this._src = await this._resolve(); this._srcKey = srcKey; }
+      const src = this._src;
       const bsfaiIds = this._cfg.show_history ? [ents.ai_status, ents.decision_reason, ents.soc].filter(Boolean) : [];
       const hid = [...new Set(bsfaiIds.concat(src.batteries.map((b) => b.entity)))];
       const b2 = this._cfg.show_history ? this._second() : null;
@@ -1270,13 +1279,21 @@ class SmartflowPreisampelCard extends HTMLElement {
 
   _battery() {
     const B = this._state()?.attributes?.ladder?.battery;
-    const keys = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
-    return B && keys.every((k) => typeof B[k] === "number") ? B : null;
+    return B && PA_BATTERY_KEYS.every((k) => typeof B[k] === "number") ? B : null;
+  }
+
+  // Was zum Optimieren fehlt, als Text. Ohne Akkugröße liefert die Integration gar keine Akkudaten.
+  _missing(L, V) {
+    const B = L?.battery, names = this._t().missing;
+    const keys = B ? PA_BATTERY_KEYS.filter((k) => typeof B[k] !== "number") : ["capacity_kwh"];
+    if (!V || V.nowIndex < 0) keys.unshift("price");
+    if (V && V.costOut === null) keys.push("avg");
+    return keys.map((k) => names[k]).join(", ");
   }
 
   _optimize() {
     const t = this._t(), L = this._state()?.attributes?.ladder, V = this._view(), B = this._battery();
-    if (!L || !V || !B || V.costOut === null || V.nowIndex < 0) { this._optNote = t.optimize_missing; this._update(); return; }
+    if (!L || !V || !B || V.costOut === null || V.nowIndex < 0) { this._optNote = t.optimize_missing(this._missing(L, V)); this._update(); return; }
     const laterMax = this._laterMax(L.p);
     const range = (key) => {
       const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`);

@@ -47,7 +47,8 @@ Die Bilder zeigen Beispieldaten mit zwei Akkus. Die Farbwelt wählst du im Karte
 - **Eigenes Diagramm** – die Karte braucht kein apexcharts-card mehr
 
 Die Sensoren für Ladestand, Akkuleistung, Netz und PV holt sich die Preisampel aus deiner BSFAI-Einstellung.
-Du musst nichts zusätzlich eintragen.
+Du musst nichts zusätzlich eintragen. Ist dein Zendure-Gerät in BSFAI 6 direkt angebunden (Cloud, lokales MQTT oder ZenSDK),
+nimmt sie für Ladestand und Akkuleistung die Sensoren, die BSFAI für das Gerät anlegt – für die PV nur, wenn in BSFAI kein PV-Sensor eingetragen ist.
 
 ## Was sie zeigt
 
@@ -228,8 +229,8 @@ die Schieber darauf. Darunter steht, wie sich die geschätzte Ersparnis dadurch 
   insgesamt** in Euro. Energie, die am Ende der Preisvorschau noch im Akku ist, zählt dabei weder als Gewinn noch als
   Verlust.
 - Bei gleich guten Ergebnissen wählt der Knopf die Einstellung, die am nächsten an den bisherigen Werten liegt.
-- Für die Rechnung braucht die Preisampel Akkugröße, Ladestand, Grenzen, Leistungen und Grundlast aus BSFAI. Fehlen
-  sie, sagt der Knopf das.
+- Für die Rechnung braucht die Preisampel Akkugröße, Ladestand, Grenzen, Leistungen und Grundlast aus BSFAI. Fehlt
+  etwas davon, sagt der Knopf, was.
 
 ### Der Regler „Gewinnmarge“
 

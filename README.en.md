@@ -46,7 +46,8 @@ The pictures show sample data with two batteries. You choose the colour scheme i
 - **Own chart** – the card no longer needs apexcharts-card
 
 The price traffic light takes the sensors for state of charge, battery power, grid and PV from your BSFAI settings.
-You don't need to enter anything extra.
+You don't need to enter anything extra. If your Zendure device is connected directly in BSFAI 6 (cloud, local MQTT or ZenSDK),
+it uses the sensors BSFAI creates for the device for state of charge and battery power – and for PV only if no PV sensor is set in BSFAI.
 
 ## What it shows
 
@@ -225,8 +226,8 @@ they are.
   fewer and fewer hours, until part of the battery remains unused. The button therefore optimises the **total saving**
   in euros. Energy still in the battery at the end of the price forecast counts as neither gain nor loss.
 - If several settings are equally good, the button picks the one closest to the current values.
-- The calculation needs battery capacity, state of charge, limits, power values and base load from BSFAI. If they are
-  missing, the button says so.
+- The calculation needs battery capacity, state of charge, limits, power values and base load from BSFAI. If any of
+  them is missing, the button says which.
 
 ### The “profit margin” setting
 

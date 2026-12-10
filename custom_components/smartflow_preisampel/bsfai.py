@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -24,6 +25,7 @@ from .const import (
     DEFAULT_PROFIT_MARGIN_PCT,
     DEFAULT_VALLEY_FACTOR,
     MEASUREMENT_KEYS,
+    NATIVE_SENSOR_KEYS,
     OPTIONAL_REGULATOR_KEYS,
     REGULATOR_KEYS,
     STATUS_SENSOR_KEYS,
@@ -59,6 +61,9 @@ class BsfaiReading:
 # Ladestand beim Start ab - dann lieber gar keine Verlustkorrektur.
 MIN_EFFICIENCY_KWH = 20.0
 
+# Geraete-Kennung in den unique_ids der direkten Anbindung (BSFAI _public_id)
+NATIVE_DEVICE_ID = re.compile(r"ZD_DEVICE_[0-9a-f]+")
+
 
 # Akku-Regler fuer die Ersparnis-Schaetzung: Schluessel in der Leiter -> BSFAI-Setting-Key
 BATTERY_SETTINGS = {
@@ -90,6 +95,17 @@ def _setting_value(hass: HomeAssistant, entry_id: str, coord: Any, key: str) -> 
     return _float(options.get(key), None)
 
 
+def _soc(hass: HomeAssistant, coord: Any, soc_entity: str | None) -> float | None:
+    """Ladestand in %: aus dem Sensor, sonst der Wert, mit dem BSFAI zuletzt
+    gerechnet hat (z. B. Sensor deaktiviert oder gerade nicht verfuegbar)."""
+    state = hass.states.get(soc_entity) if soc_entity else None
+    value = _float(state.state, None) if state else None
+    if value is None:
+        details = (getattr(coord, "data", None) or {}).get("details") or {}
+        value = _float(details.get("soc"), None)
+    return value
+
+
 def _battery(hass: HomeAssistant, entry_id: str, coord: Any,
              soc_entity: str | None, notes: list[str]) -> dict[str, float | None] | None:
     """Akkugroesse, Grenzen und Leistungen fuer Ersparnis in Euro und Optimieren.
@@ -102,10 +118,9 @@ def _battery(hass: HomeAssistant, entry_id: str, coord: Any,
         if not capacity > 0.0:
             notes.append(f"Akkukapazitaet von BSFAI ist {capacity} - keine Akkudaten")
             return None
-        state = hass.states.get(soc_entity) if soc_entity else None
         result: dict[str, float | None] = {
             "capacity_kwh": capacity,
-            "soc": _float(state.state, None) if state else None,
+            "soc": _soc(hass, coord, soc_entity),
         }
         for name, key in BATTERY_SETTINGS.items():
             result[name] = _setting_value(hass, entry_id, coord, key)
@@ -275,9 +290,63 @@ def entity_ids(hass: HomeAssistant, entry_id: str, coord: Any) -> dict[str, Any]
         found[key] = registry.async_get_entity_id(
             "sensor", BSFAI_DOMAIN, f"{BSFAI_DOMAIN}_{entry_id}_{key}")
     selected = getattr(coord, "entities", None)
-    found["soc"] = _entity(selected, "soc")
-    found.update(measurement_entities(selected))
+    native = native_entities(registry, entry_id, coord)
+    found["soc"] = native.get("soc_pct") or _entity(selected, "soc")
+    found.update(measurement_entities(selected, native))
     return found
+
+
+def is_native(coord: Any) -> bool:
+    """BSFAI 6 spricht direkt mit dem Zendure-Geraet (Cloud, lokales MQTT,
+    ZenSDK) statt ueber HA-Sensoren - dieselbe Bedingung wie in BSFAI."""
+    native = getattr(coord, "native_zendure", None)
+    if native is None:
+        return False
+    data = getattr(getattr(coord, "entry", None), "data", None) or {}
+    return bool(getattr(native, "control_enabled", False)) or data.get("connection_type") == "native"
+
+
+def native_entities(registry: er.EntityRegistry, entry_id: str, coord: Any) -> dict[str, str]:
+    """Sensoren, die BSFAI bei direkter Anbindung selbst anlegt, fuer das
+    gesteuerte Geraet: Schluessel aus NATIVE_SENSOR_KEYS -> entity_id.
+
+    In BSFAIs Einstellung gibt es dann keine Felder fuer Ladestand und
+    Akkuleistung. Leer ohne direkte Anbindung, oder solange BSFAI das Geraet
+    nach dem Start noch nicht gefunden hat.
+    """
+    if not is_native(coord):
+        return {}
+    prefix = f"{BSFAI_DOMAIN}_{entry_id}_native_main_"
+    devices: dict[str, dict[str, str]] = {}
+    for entry in er.async_entries_for_config_entry(registry, entry_id):
+        if entry.domain != "sensor" or entry.disabled_by or not entry.unique_id.startswith(prefix):
+            continue
+        for key in NATIVE_SENSOR_KEYS:
+            if entry.unique_id.endswith(f"_{key}"):
+                # Die Geraete-Kennung hat eine feste Form (ZD_DEVICE_<hash>); so
+                # zaehlt "..._charge_power_w" nicht als "power_w".
+                device = entry.unique_id[len(prefix):-len(key) - 1]
+                if NATIVE_DEVICE_ID.fullmatch(device):
+                    devices.setdefault(device, {})[key] = entry.entity_id
+    selected = _native_device_id(coord)
+    if selected in devices:
+        return devices[selected]
+    # Kennung nicht ermittelbar: nur bei genau einem Geraet ist klar, welches
+    if selected is None and len(devices) == 1:
+        return next(iter(devices.values()))
+    return {}
+
+
+def _native_device_id(coord: Any) -> str | None:
+    """Kennung des gesteuerten Geraets, wie BSFAI sie in die unique_ids schreibt."""
+    device = getattr(coord.native_zendure, "selected_device_id", None)
+    if not device:
+        return None
+    try:
+        module = importlib.import_module(f"custom_components.{BSFAI_DOMAIN}.native_device_overview")
+        return module._public_id("DEVICE", device)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _entity(selected: Any, name: str) -> str | None:
@@ -300,14 +369,16 @@ def _entity_list(selected: Any, *names: str) -> list[str]:
     return []
 
 
-def measurement_entities(selected: Any) -> dict[str, Any]:
+def measurement_entities(selected: Any, native: dict[str, str]) -> dict[str, Any]:
     """Messsensoren aus BSFAIs Einstellung (coordinator.entities), siehe
     MEASUREMENT_KEYS. Netz in derselben Reihenfolge wie BSFAIs _get_grid:
     Netzleistungen (Energiebereich, je Phase oder ein Sensor), sonst
-    Bezugssensoren. Bei Shelly direkt oder ohne Netzmessung gibt es keinen."""
+    Bezugssensoren. Bei Shelly direkt oder ohne Netzmessung gibt es keinen.
+    native: Sensoren der direkten Anbindung, siehe native_entities."""
     grid_mode = getattr(selected, "grid_mode", None)
     found: dict[str, Any] = {key: None for key in MEASUREMENT_KEYS}
-    found["battery_power"] = _entity(selected, "battery_ac_power")
+    # power_w = Entladen minus Laden, also dasselbe Vorzeichen
+    found["battery_power"] = native.get("power_w") or _entity(selected, "battery_ac_power")
     if grid_mode not in ("none", "shelly_pro_3em", "shelly_pro_3em_modbus", "shelly_3em"):
         power = _entity_list(selected, "grid_power_entities", "grid_phase_power_entities")
         if not power and grid_mode in (None, "single"):
@@ -317,7 +388,10 @@ def measurement_entities(selected: Any) -> dict[str, Any]:
             imports = _entity_list(selected, "grid_import")
         found["grid_power"] = power or None
         found["grid_import"] = imports or None
-    found["pv"] = _entity_list(selected, "pv_entities", "pv", "native_pv") or None
+    found["pv"] = _entity_list(selected, "pv_entities", "pv") or None
+    if not found["pv"]:
+        native_pv = native.get("pv_power_w")
+        found["pv"] = [native_pv] if native_pv else _entity_list(selected, "native_pv") or None
     found["additional_battery_charge"] = _entity(selected, "additional_battery_charge")
     found["additional_battery_discharge"] = _entity(selected, "additional_battery_discharge")
     return found

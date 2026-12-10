@@ -40,8 +40,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "bsfai_entry_id": entry.data.get("bsfai_entry_id"),
     }
     try:
-        bsfai.coordinator(hass, entry.data.get("bsfai_entry_id"))
+        bsfai_coord = bsfai.coordinator(hass, entry.data.get("bsfai_entry_id"))
         out["bsfai_running"] = True
+        out["bsfai_connection"] = "native" if bsfai.is_native(bsfai_coord) else "home_assistant"
     except Exception as err:  # noqa: BLE001
         out["bsfai_running"] = f"nein: {type(err).__name__}"
     if coordinator is None:
