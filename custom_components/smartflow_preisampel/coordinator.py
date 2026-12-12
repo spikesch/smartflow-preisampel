@@ -163,14 +163,27 @@ def selftest(result: dict, live: dict[str, float | None]) -> dict:
 
     Stimmen sie nicht, rechnet diese BSFAI-Version anders als die Ampel - dann
     sind die Farben nicht vertrauenswuerdig, und die Karte sagt das.
+
+    Kurz nach dem Viertelstundenwechsel stehen in BSFAIs Daten oft noch die
+    Schwellen der vorigen Viertelstunde, bis BSFAI neu gerechnet hat. Passen
+    alle Werte zur vorigen Viertelstunde, ist das kein Fehler der Formel.
     """
     index = result.get("now_index")
     if index is None:
         return {"status": "no_now_slot"}
+    compare, ok = _compare(result, live, index)
+    if not ok and index > 0:
+        _, previous_ok = _compare(result, live, index - 1)
+        if previous_ok:
+            return {"status": "ok", "values": compare, "bsfai_slot": "previous"}
+    return {"status": "ok" if ok else "mismatch", "values": compare}
+
+
+def _compare(result: dict, live: dict[str, float | None], index: int) -> tuple[dict, bool]:
     compare = {}
     ok = True
-    for key, series in (("valley", "valley"), ("peak", "peak"), ("effective", "effective")):
-        ours = result[series][index]
+    for key in ("valley", "peak", "effective"):
+        ours = result[key][index]
         theirs = live.get(key)
         if theirs is None:
             compare[key] = {"ours": ours, "bsfai": None}
@@ -178,4 +191,4 @@ def selftest(result: dict, live: dict[str, float | None]) -> dict:
         match = abs(ours - theirs) <= SELFTEST_TOLERANCE
         ok = ok and match
         compare[key] = {"ours": ours, "bsfai": round(theirs, 5), "ok": match}
-    return {"status": "ok" if ok else "mismatch", "values": compare}
+    return compare, ok
