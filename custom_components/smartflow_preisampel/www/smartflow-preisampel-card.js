@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.0.3";
+const PA_VERSION = "2.1.0";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 const PA_TAG = "smartflow-preisampel-card";
@@ -214,20 +214,20 @@ class SmartflowPreisampelCard extends HTMLElement {
     const de = paLang(document.querySelector("home-assistant")?.hass) === "de";
     const L = de ? {
       entity: "Preisampel-Sensor", title: "Titel", theme: "Farbwelt", height: "Höhe (px)",
-      wattrio: "Akkus, Netzbezug und PV aus Wattrio Energiefluss statt aus BSFAI",
+      wattrio: "Akkus, Netzbezug und PV aus Wattrio Energiefluss",
       show_history: "Verlauf anzeigen (was BSFAI getan hat)", show_simulator: "Simulator anzeigen", simulation_on: "Simulator beim Öffnen eingeschaltet",
       battery_power: "Akku-Leistung (W, + = Entladen)", grid_power: "Netzleistung (W, + = Bezug)", pv_power: "PV-Leistung (W)",
       battery_name: "Name des BSFAI-Akkus (leer = Name des Ladestand-Sensors)",
       second_name: "Name", extra_soc: "Ladestand-Sensor", extra_soc_name: "Name der Linie",
-      own: "Sensoren selbst wählen (leer = wie in BSFAI eingestellt)", second: "Zweiter Akku (Sperr-Sensoren von BSFAI)", extra: "Zusätzliche Ladestand-Linie",
+      own: "Andere Sensoren nur für diese Karte (leer = wie in der Integration gewählt)", second: "Zweiter Akku", extra: "Zusätzliche Ladestand-Linie",
     } : {
       entity: "Price traffic light sensor", title: "Title", theme: "Colour scheme", height: "Height (px)",
-      wattrio: "Batteries, grid import and PV from Wattrio Energiefluss instead of BSFAI",
+      wattrio: "Batteries, grid import and PV from Wattrio Energiefluss",
       show_history: "Show history (what BSFAI did)", show_simulator: "Show simulator", simulation_on: "Simulator switched on when opened",
       battery_power: "Battery power (W, + = discharging)", grid_power: "Grid power (W, + = import)", pv_power: "PV power (W)",
       battery_name: "Name of the BSFAI battery (empty = name of the state of charge sensor)",
       second_name: "Name", extra_soc: "State of charge sensor", extra_soc_name: "Line name",
-      own: "Choose sensors yourself (empty = as set up in BSFAI)", second: "Second battery (BSFAI blocking sensors)", extra: "Additional state of charge line",
+      own: "Different sensors for this card only (empty = as chosen in the integration)", second: "Second battery", extra: "Additional state of charge line",
     };
     return {
       schema: [
@@ -438,8 +438,11 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (text) box.firstChild.textContent = text;
   }
 
-  _unit(currency) {
-    const minor = PA_MINOR[currency];
+  // Die Waehrung ist ein Attribut und landet in innerHTML: nur Drei-Buchstaben-Codes durchlassen
+  _currency(c) { return typeof c === "string" && /^[A-Z]{3}$/.test(c) ? c : ""; }
+
+  _unit(value) {
+    const currency = this._currency(value), minor = PA_MINOR[currency];
     return minor ? { label: `${minor}/kWh`, short: minor, factor: 100, digits: 1 } : { label: `${currency}/kWh`, short: currency, factor: 1, digits: 3 };
   }
 
@@ -1455,8 +1458,8 @@ class SmartflowPreisampelCard extends HTMLElement {
   _num(v, d = 1) { return v == null || !isFinite(v) ? "–" : Number(v).toLocaleString(this._loc(), { minimumFractionDigits: d, maximumFractionDigits: d }); }
   _fmtP(value, unit) { return value == null || isNaN(value) ? "—" : `${this._num(value * unit.factor, unit.digits)} ${unit.label}`; }
   _fmtSigned(value, unit) { const s = this._fmtP(Math.abs(value), unit); return value >= 0 ? `+${s}` : `−${s}`; }
-  _money(value, currency) {
-    const sign = value < 0 ? "−" : "", num = this._num(Math.abs(value), 2);
+  _money(value, code) {
+    const currency = this._currency(code), sign = value < 0 ? "−" : "", num = this._num(Math.abs(value), 2);
     return currency === "EUR" ? `${sign}${num} €` : `${sign}${num} ${currency}`;
   }
   _esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

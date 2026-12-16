@@ -3,16 +3,60 @@
     "step": {
       "user": {
         "title": "SmartFlow Preisampel",
-        "description": "Zeigt die Preisstufen und Entscheidungen einer laufenden Battery-SmartFlow-AI-Instanz und lässt ihre Preisregler im Simulator ausprobieren. Preise, Währung und Regler kommen aus der gewählten Instanz.",
+        "description": "Zeigt die Preisstufen und Entscheidungen einer laufenden Battery-SmartFlow-AI-Instanz und lässt ihre Preisregler im Simulator ausprobieren.",
         "data": {
           "bsfai_entry_id": "Battery-SmartFlow-AI-Instanz"
+        }
+      },
+      "sources": {
+        "title": "Sensoren",
+        "description": "Wähle den Sensor mit der Preisprognose – in der Regel denselben, den Battery SmartFlow AI nutzt. Alles andere ist freiwillig und ergänzt nur Kurven und Zahlen auf der Karte. Preisregler und Schwellen kommen aus den Entities von Battery SmartFlow AI.",
+        "data": {
+          "price_entity": "Sensor mit Preisprognose",
+          "soc_entity": "Ladestand des Akkus (%)",
+          "battery_power": "Akkuleistung (W, + = Entladen)",
+          "grid_power": "Netzleistung (W, + = Bezug)",
+          "grid_import": "Netzbezug (W), falls es keinen Sensor mit Vorzeichen gibt",
+          "pv": "PV-Leistung",
+          "additional_battery_charge": "Zweiter Akku: Ladeleistung",
+          "additional_battery_discharge": "Zweiter Akku: Entladeleistung",
+          "capacity_kwh": "Nutzbare Akkugröße",
+          "expensive_threshold": "Teuer-Schwelle"
+        },
+        "data_description": {
+          "capacity_kwh": "Für die Ersparnis in Geld und für Optimieren. Darf leer bleiben, wenn sie aus einer früheren Version übernommen wurde oder Battery SmartFlow AI das Gerät direkt anbindet.",
+          "expensive_threshold": "Derselbe Wert wie in Battery SmartFlow AI, dort gibt es dafür keine Entity."
+        }
+      },
+      "reconfigure": {
+        "title": "Sensoren ändern",
+        "description": "Wähle den Sensor mit der Preisprognose – in der Regel denselben, den Battery SmartFlow AI nutzt. Alles andere ist freiwillig und ergänzt nur Kurven und Zahlen auf der Karte. Preisregler und Schwellen kommen aus den Entities von Battery SmartFlow AI.",
+        "data": {
+          "price_entity": "Sensor mit Preisprognose",
+          "soc_entity": "Ladestand des Akkus (%)",
+          "battery_power": "Akkuleistung (W, + = Entladen)",
+          "grid_power": "Netzleistung (W, + = Bezug)",
+          "grid_import": "Netzbezug (W), falls es keinen Sensor mit Vorzeichen gibt",
+          "pv": "PV-Leistung",
+          "additional_battery_charge": "Zweiter Akku: Ladeleistung",
+          "additional_battery_discharge": "Zweiter Akku: Entladeleistung",
+          "capacity_kwh": "Nutzbare Akkugröße",
+          "expensive_threshold": "Teuer-Schwelle"
+        },
+        "data_description": {
+          "capacity_kwh": "Für die Ersparnis in Geld und für Optimieren. Darf leer bleiben, wenn sie aus einer früheren Version übernommen wurde oder Battery SmartFlow AI das Gerät direkt anbindet.",
+          "expensive_threshold": "Derselbe Wert wie in Battery SmartFlow AI, dort gibt es dafür keine Entity."
         }
       }
     },
     "abort": {
       "bsfai_missing": "Battery SmartFlow AI ist nicht installiert oder nicht eingerichtet. Bitte zuerst installieren und konfigurieren.",
       "bsfai_not_running": "Battery SmartFlow AI ist eingerichtet, läuft aber nicht. Status unter Einstellungen > Geräte & Dienste prüfen.",
-      "already_configured": "Für diese Battery-SmartFlow-AI-Instanz gibt es schon eine Preisampel."
+      "already_configured": "Für diese Battery-SmartFlow-AI-Instanz gibt es schon eine Preisampel.",
+      "reconfigure_successful": "Gespeichert."
+    },
+    "error": {
+      "no_forecast": "Dieser Sensor liefert keine Preisprognose in der Währung von Home Assistant."
     }
   },
   "entity": {
@@ -28,6 +72,11 @@
           "x": "Sehr teuer"
         }
       }
+    }
+  },
+  "exceptions": {
+    "no_price_entity": {
+      "message": "Es ist kein Sensor mit Preisprognose eingestellt. Im Menü dieses Eintrags „Neu konfigurieren“ wählen."
     }
   }
 }

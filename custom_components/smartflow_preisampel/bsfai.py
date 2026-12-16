@@ -1,26 +1,37 @@
-"""Zugriff auf eine laufende Battery-SmartFlow-AI-Instanz.
+"""Werte von Battery SmartFlow AI aus ihren Entities lesen.
 
-Einzige Stelle, die BSFAI-Interna anfasst. Preise, Regler, Durchschnitts-
-Ladepreis und Einspeisepreis kommen direkt aus dem BSFAI-Coordinator - damit
-rechnet die Ampel mit genau den Werten, mit denen BSFAI entscheidet, egal
-welcher Stromanbieter dahinter steckt. Baut eine kuenftige BSFAI-Version etwas
-um, meldet BsfaiIncompatible klar, WAS fehlt, statt still falsch zu rechnen.
+Gelesen wird nur, was BSFAI oeffentlich anbietet: die Zustaende ihrer Regler
+(number) und Sensoren, gefunden ueber die Entity-Registry. Preisprognose,
+Messsensoren und Akkugroesse waehlt der Nutzer in der Einrichtung der
+Preisampel.
 """
 
 from __future__ import annotations
 
-import importlib
-import logging
-import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .const import (
+    BATTERY_NUMBERS,
     BSFAI_DOMAIN,
+    CONF_ADDITIONAL_CHARGE,
+    CONF_ADDITIONAL_DISCHARGE,
+    CONF_BATTERY_POWER,
+    CONF_CAPACITY,
+    CONF_EXPENSIVE_THRESHOLD,
+    CONF_GRID_IMPORT,
+    CONF_GRID_POWER,
+    CONF_PACK_CAPACITY,
+    CONF_PRICE_ENTITY,
+    CONF_PV,
+    CONF_SOC_ENTITY,
     DEFAULT_PEAK_FACTOR,
     DEFAULT_PROFIT_MARGIN_PCT,
     DEFAULT_VALLEY_FACTOR,
@@ -29,18 +40,19 @@ from .const import (
     OPTIONAL_REGULATOR_KEYS,
     REGULATOR_KEYS,
     STATUS_SENSOR_KEYS,
+    VALUE_SENSOR_KEYS,
+    default_expensive_threshold,
 )
 from .ladder import Settings
-
-_LOGGER = logging.getLogger(__name__)
+from .prices import forecast_points
 
 
 class BsfaiNotRunning(Exception):
-    """BSFAI ist nicht geladen (noch im Start, deaktiviert oder entfernt)."""
+    """BSFAI oder ein benoetigter Sensor ist (noch) nicht verfuegbar."""
 
 
 class BsfaiIncompatible(Exception):
-    """Diese BSFAI-Version passt nicht zu dem, was die Ampel erwartet."""
+    """Eine benoetigte Entity gibt es nicht oder sie ist deaktiviert."""
 
 
 @dataclass
@@ -48,9 +60,8 @@ class BsfaiReading:
     points: list[tuple[datetime, datetime, float]]
     settings: Settings
     currency: str
-    version: str | None
     live: dict[str, float | None]
-    entities: dict[str, str | None] = field(default_factory=dict)
+    entities: dict[str, Any] = field(default_factory=dict)
     efficiency: float | None = None
     battery: dict[str, float | None] | None = None
     # Hinweise fuer Diagnose und Debug-Protokoll (z. B. warum Akkudaten fehlen)
@@ -61,91 +72,147 @@ class BsfaiReading:
 # Ladestand beim Start ab - dann lieber gar keine Verlustkorrektur.
 MIN_EFFICIENCY_KWH = 20.0
 
-# Geraete-Kennung in den unique_ids der direkten Anbindung (BSFAI _public_id)
-NATIVE_DEVICE_ID = re.compile(r"ZD_DEVICE_[0-9a-f]+")
+
+def currency_code(hass: HomeAssistant) -> str:
+    """Waehrung aus den HA-Einstellungen, wie BSFAI sie auch verwendet."""
+    code = str(getattr(hass.config, "currency", "") or "").strip().upper()
+    return code if len(code) == 3 and code.isascii() and code.isalpha() else "EUR"
 
 
-# Akku-Regler fuer die Ersparnis-Schaetzung: Schluessel in der Leiter -> BSFAI-Setting-Key
-BATTERY_SETTINGS = {
-    "soc_min": "soc_min",
-    "soc_max": "soc_max",
-    "max_charge_w": "max_charge",
-    "max_discharge_w": "max_discharge",
-    "base_load_w": "forecast_base_load",
-}
+def _float(value: Any, default: float | None = None) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 
-def _setting_value(hass: HomeAssistant, entry_id: str, coord: Any, key: str) -> float | None:
-    """Wert eines BSFAI-Reglers, wie BSFAI ihn anzeigt.
-
-    Zuerst die number-Entity: sie zeigt auch BSFAIs Standardwert, wenn der
-    Nutzer den Regler nie verstellt hat. NICHT _get_setting(key, None) - fehlt
-    der Schluessel in den Optionen, ruft BSFAI float(None) auf und wirft.
-    """
-    entity_id = er.async_get(hass).async_get_entity_id("number", BSFAI_DOMAIN, f"{entry_id}_{key}")
+def _state_float(hass: HomeAssistant, entity_id: str | None) -> float | None:
     state = hass.states.get(entity_id) if entity_id else None
-    value = _float(state.state, None) if state else None
-    if value is not None:
-        return value
-    runtime = getattr(coord, "runtime_settings", None) or {}
-    value = _float(runtime.get(key), None)
-    if value is not None:
-        return value
-    options = getattr(getattr(coord, "entry", None), "options", None) or {}
-    return _float(options.get(key), None)
+    return _float(state.state) if state else None
 
 
-def _soc(hass: HomeAssistant, coord: Any, soc_entity: str | None) -> float | None:
-    """Ladestand in %: aus dem Sensor, sonst der Wert, mit dem BSFAI zuletzt
-    gerechnet hat (z. B. Sensor deaktiviert oder gerade nicht verfuegbar)."""
-    state = hass.states.get(soc_entity) if soc_entity else None
-    value = _float(state.state, None) if state else None
+def regulator_entities(registry: er.EntityRegistry, entry_id: str) -> dict[str, str | None]:
+    """BSFAIs Regler und Sensoren ueber ihre festen unique_ids finden - die
+    entity_ids haengen von Sprache und Umbenennungen des Nutzers ab."""
+    found: dict[str, str | None] = {}
+    for key in (*REGULATOR_KEYS, *BATTERY_NUMBERS.values(), "battery_packs"):
+        found[key] = registry.async_get_entity_id("number", BSFAI_DOMAIN, f"{entry_id}_{key}")
+    for key in (*STATUS_SENSOR_KEYS, *VALUE_SENSOR_KEYS):
+        found[key] = registry.async_get_entity_id("sensor", BSFAI_DOMAIN, f"{BSFAI_DOMAIN}_{entry_id}_{key}")
+    return found
+
+
+def native_devices(registry: er.EntityRegistry, entry_id: str) -> dict[str, dict[str, str]]:
+    """Sensoren, die BSFAI bei direkter Anbindung je Geraet anlegt:
+    Geraete-Kennung -> {Schluessel aus NATIVE_SENSOR_KEYS: entity_id}."""
+    prefix = f"{BSFAI_DOMAIN}_{entry_id}_native_main_"
+    devices: dict[str, dict[str, str]] = {}
+    for entry in er.async_entries_for_config_entry(registry, entry_id):
+        if entry.domain != "sensor" or entry.disabled_by or not entry.unique_id.startswith(prefix):
+            continue
+        rest = entry.unique_id[len(prefix):]
+        for key in NATIVE_SENSOR_KEYS:
+            # Die Kennung hat die feste Form ZD_DEVICE_<hash>; so zaehlt
+            # "..._charge_power_w" nicht als "power_w".
+            device = rest[: -len(key) - 1]
+            if rest.endswith(f"_{key}") and device.startswith("ZD_DEVICE_") and device.count("_") == 2:
+                devices.setdefault(device, {})[key] = entry.entity_id
+    return devices
+
+
+def _native(registry: er.EntityRegistry, entry_id: str) -> dict[str, str]:
+    """Nur bei genau einem Geraet ist klar, welches gemeint ist."""
+    devices = native_devices(registry, entry_id)
+    return next(iter(devices.values())) if len(devices) == 1 else {}
+
+
+def measurement_entities(config: Mapping[str, Any], native: Mapping[str, str]) -> dict[str, Any]:
+    """Messsensoren fuer die Karte: die in der Einrichtung gewaehlten, sonst
+    die von BSFAI bei direkter Anbindung angelegten."""
+    found: dict[str, Any] = {key: None for key in MEASUREMENT_KEYS}
+    found["battery_power"] = config.get(CONF_BATTERY_POWER) or native.get("power_w")
+    found["grid_power"] = list(config.get(CONF_GRID_POWER) or []) or None
+    found["grid_import"] = list(config.get(CONF_GRID_IMPORT) or []) or None
+    native_pv = native.get("pv_power_w")
+    found["pv"] = list(config.get(CONF_PV) or []) or ([native_pv] if native_pv else None)
+    found["additional_battery_charge"] = config.get(CONF_ADDITIONAL_CHARGE)
+    found["additional_battery_discharge"] = config.get(CONF_ADDITIONAL_DISCHARGE)
+    return found
+
+
+def entity_ids(hass: HomeAssistant, entry_id: str, config: Mapping[str, Any]) -> dict[str, Any]:
+    """Alle entity_ids: BSFAIs Regler und Sensoren plus die gewaehlten Messsensoren."""
+    registry = er.async_get(hass)
+    native = _native(registry, entry_id)
+    found: dict[str, Any] = dict(regulator_entities(registry, entry_id))
+    found["price"] = config.get(CONF_PRICE_ENTITY)
+    found["soc"] = config.get(CONF_SOC_ENTITY) or native.get("soc_pct")
+    found["native_capacity"] = native.get("capacity_kwh")
+    found.update(measurement_entities(config, native))
+    return found
+
+
+def watched_entities(entities: Mapping[str, Any]) -> list[str]:
+    """Entities, deren Aenderung eine neue Berechnung ausloest."""
+    keys = ("price", "soc", "native_capacity", "battery_packs",
+            *REGULATOR_KEYS, *BATTERY_NUMBERS.values(), *VALUE_SENSOR_KEYS)
+    return sorted({entities[key] for key in keys if entities.get(key)})
+
+
+def _require(hass: HomeAssistant, entities: Mapping[str, Any], key: str) -> float:
+    entity_id = entities.get(key)
+    if not entity_id:
+        raise BsfaiIncompatible(f"BSFAI-Entity '{key}' nicht gefunden")
+    registry_entry = er.async_get(hass).async_get(entity_id)
+    if registry_entry and registry_entry.disabled_by:
+        raise BsfaiIncompatible(f"{entity_id} ist deaktiviert - bitte aktivieren")
+    value = _state_float(hass, entity_id)
     if value is None:
-        details = (getattr(coord, "data", None) or {}).get("details") or {}
-        value = _float(details.get("soc"), None)
+        raise BsfaiNotRunning(f"{entity_id} liefert noch keinen Wert")
     return value
 
 
-def _battery(hass: HomeAssistant, entry_id: str, coord: Any,
-             soc_entity: str | None, notes: list[str]) -> dict[str, float | None] | None:
+def _capacity(hass: HomeAssistant, config: Mapping[str, Any], entities: Mapping[str, Any]) -> float | None:
+    """Akkugroesse: eigene Angabe, sonst Kapazitaet je Pack x BSFAIs Anzahl
+    Packs, sonst BSFAIs Sensor bei direkter Anbindung."""
+    own = _float(config.get(CONF_CAPACITY))
+    if own:
+        return own
+    per_pack = _float(config.get(CONF_PACK_CAPACITY))
+    packs = _state_float(hass, entities.get("battery_packs"))
+    if per_pack and packs:
+        return per_pack * int(packs)
+    return _state_float(hass, entities.get("native_capacity"))
+
+
+def _battery(hass: HomeAssistant, config: Mapping[str, Any], entities: Mapping[str, Any],
+             notes: list[str]) -> dict[str, float | None] | None:
     """Akkugroesse, Grenzen und Leistungen fuer Ersparnis in Euro und Optimieren.
-
-    Rein optional: was hier schiefgeht, darf die Integration nicht aufhalten -
-    dann zeigt die Karte nur keinen Euro-Betrag und kann nicht optimieren.
-    """
-    try:
-        capacity = float(coord._get_battery_capacity())
-        if not capacity > 0.0:
-            notes.append(f"Akkukapazitaet von BSFAI ist {capacity} - keine Akkudaten")
-            return None
-        result: dict[str, float | None] = {
-            "capacity_kwh": capacity,
-            "soc": _soc(hass, coord, soc_entity),
-        }
-        for name, key in BATTERY_SETTINGS.items():
-            result[name] = _setting_value(hass, entry_id, coord, key)
-        missing = [name for name, value in result.items() if value is None]
-        if missing:
-            notes.append(f"Akkudaten unvollstaendig, fehlt: {', '.join(missing)}")
-        return result
-    except Exception as err:  # noqa: BLE001
-        notes.append(f"Akkudaten von BSFAI nicht lesbar: {type(err).__name__}: {err}")
+    Rein optional: fehlt etwas, zeigt die Karte nur keinen Betrag."""
+    capacity = _capacity(hass, config, entities)
+    if not capacity or capacity <= 0:
+        notes.append("Akkugroesse unbekannt - in den Einstellungen der Preisampel angeben")
         return None
+    result: dict[str, float | None] = {
+        "capacity_kwh": capacity,
+        "soc": _state_float(hass, entities.get("soc")),
+    }
+    for name, key in BATTERY_NUMBERS.items():
+        result[name] = _state_float(hass, entities.get(key))
+    missing = [name for name, value in result.items() if value is None]
+    if missing:
+        notes.append(f"Akkudaten unvollstaendig, fehlt: {', '.join(missing)}")
+    return result
 
 
-def _efficiency(economics: Any, notes: list[str]) -> float | None:
-    """Gemessener Wirkungsgrad seit Start: kWh aus dem Akku / kWh hinein.
-
-    Aus BSFAIs Kostenbuch (EconomicsEngine._total, intern). Naeherung: was der
-    Akku ins Netz statt ins Haus abgibt, zaehlt BSFAI dort nicht als Entladung.
-    """
-    totals = getattr(economics, "_total", None)
-    try:
-        charged = float(totals.grid_charge_kwh) + float(totals.pv_charge_kwh)
-        discharged = float(totals.battery_discharge_kwh)
-    except Exception as err:  # noqa: BLE001
-        notes.append(f"Wirkungsgrad nicht lesbar: {type(err).__name__}: {err}")
+def _efficiency(hass: HomeAssistant, entities: Mapping[str, Any], notes: list[str]) -> float | None:
+    """Gemessener Wirkungsgrad seit Start: kWh aus dem Akku / kWh hinein."""
+    values = [_state_float(hass, entities.get(f"economics_total_{key}_kwh"))
+              for key in ("grid_to_battery", "pv_to_battery", "battery_to_home", "battery_to_grid")]
+    if any(value is None for value in values):
+        notes.append("Wirkungsgrad: BSFAIs Energiezaehler nicht verfuegbar")
         return None
+    charged, discharged = values[0] + values[1], values[2] + values[3]
     if charged < MIN_EFFICIENCY_KWH or discharged <= 0.0:
         notes.append(f"Wirkungsgrad: erst {charged:.1f} kWh geladen (ab {MIN_EFFICIENCY_KWH:.0f} kWh) - ohne Ladeverluste")
         return None
@@ -156,242 +223,64 @@ def _efficiency(economics: Any, notes: list[str]) -> float | None:
     return ratio
 
 
-def coordinator(hass: HomeAssistant, entry_id: str) -> Any:
-    coord = hass.data.get(BSFAI_DOMAIN, {}).get(entry_id)
-    if coord is None:
-        raise BsfaiNotRunning(entry_id)
-    return coord
+def read(hass: HomeAssistant, entry_id: str, config: Mapping[str, Any], now: datetime) -> BsfaiReading:
+    bsfai_entry = hass.config_entries.async_get_entry(entry_id)
+    if bsfai_entry is None or bsfai_entry.state is not ConfigEntryState.LOADED:
+        raise BsfaiNotRunning("Battery SmartFlow AI läuft nicht")
 
+    entities = entity_ids(hass, entry_id, config)
+    currency = currency_code(hass)
+    notes: list[str] = []
 
-def _float(value: Any, default: float | None) -> float | None:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
+    price_state = hass.states.get(entities["price"]) if entities["price"] else None
+    if price_state is None or price_state.state == "unavailable":
+        raise BsfaiNotRunning(f"Preissensor {entities['price']} ist nicht verfügbar")
+    points = forecast_points(price_state.attributes, now, currency,
+                             dt_util.get_default_time_zone(), dt_util.parse_datetime)
 
+    # Die number-Entities zeigen Talpreis-Abschlag und Peakpreis-Aufschlag in %
+    discount = _require(hass, entities, "valley_factor")
+    markup = _require(hass, entities, "peak_factor")
+    margin = _require(hass, entities, "profit_margin_pct")
 
-def _require(obj: Any, name: str) -> Any:
-    if not hasattr(obj, name):
-        raise BsfaiIncompatible(f"BSFAI-Coordinator hat kein '{name}'")
-    return getattr(obj, name)
+    # Nicht jede BSFAI-Version hat alle Regler - fehlt einer, ist die Funktion aus
+    optional = {key: _state_float(hass, entities.get(key))
+                for key in ("very_cheap_price", *OPTIONAL_REGULATOR_KEYS)}
 
-
-def _price_profile(currency: Any) -> Any:
-    try:
-        module = importlib.import_module(f"custom_components.{BSFAI_DOMAIN}.price_currency")
-        return module.price_input_profile(currency)
-    except Exception as err:  # noqa: BLE001
-        raise BsfaiIncompatible(f"price_currency.price_input_profile: {err}") from err
-
-
-def read(hass: HomeAssistant, entry_id: str, now: datetime) -> BsfaiReading:
-    coord = coordinator(hass, entry_id)
-
-    import_price = _require(coord, "_get_import_market_price")(now)
-    forecast = getattr(import_price, "forecast", None)
-    points = []
-    for point in getattr(forecast, "points", None) or ():
-        try:
-            points.append((point.start, point.end, float(point.price)))
-        except (AttributeError, TypeError, ValueError) as err:
-            raise BsfaiIncompatible(f"Preispunkt unlesbar: {err}") from err
-
-    runtime = _require(coord, "runtime_settings")
-    get_setting = _require(coord, "_get_setting")
-    currency = _require(coord, "price_currency")
-    profile = _price_profile(currency)
-
-    very_cheap = runtime.get("very_cheap_price")
-    avg_charge = None
-    economics = getattr(coord, "_economics_engine", None)
-    if economics is not None:
-        try:
-            avg_charge = economics.total_snapshot().average_battery_charge_price
-        except Exception:  # noqa: BLE001
-            avg_charge = None
-    data = getattr(coord, "data", None) or {}
+    avg_charge = _state_float(hass, entities.get("economics_average_battery_charge_price"))
     if avg_charge is None:
-        avg_charge = data.get("avg_charge_price")
+        avg_charge = _state_float(hass, entities.get("avg_charge_price"))
 
-    feed_in = None
-    try:
-        export_price = coord._get_export_market_price(now)
-        if getattr(export_price, "valid", False):
-            feed_in = _float(export_price.current_price, None)
-    except Exception:  # noqa: BLE001
-        feed_in = None
-
+    expensive = _float(config.get(CONF_EXPENSIVE_THRESHOLD))
     settings = Settings(
-        valley_factor=_float(runtime.get("valley_factor"), DEFAULT_VALLEY_FACTOR),
-        peak_factor=_float(runtime.get("peak_factor"), DEFAULT_PEAK_FACTOR),
-        margin_pct=_float(get_setting("profit_margin_pct", DEFAULT_PROFIT_MARGIN_PCT),
-                          DEFAULT_PROFIT_MARGIN_PCT),
-        very_cheap=_float(very_cheap, 0.0) or 0.0,
-        very_expensive=_very_expensive(get_setting, profile),
-        expensive_threshold=_float(get_setting("price_threshold",
-                                               profile.default_expensive_threshold), 0.0),
-        avg_charge_price=_float(avg_charge, None),
-        feed_in=feed_in,
+        valley_factor=1.0 - discount / 100.0 if discount is not None else DEFAULT_VALLEY_FACTOR,
+        peak_factor=1.0 + markup / 100.0 if markup is not None else DEFAULT_PEAK_FACTOR,
+        margin_pct=margin if margin is not None else DEFAULT_PROFIT_MARGIN_PCT,
+        very_cheap=optional["very_cheap_price"] or 0.0,
+        very_expensive=optional.get("very_expensive_threshold") or 0.0,
+        expensive_threshold=default_expensive_threshold(currency) if expensive is None else expensive,
+        avg_charge_price=avg_charge,
+        feed_in=_state_float(hass, entities.get("feed_in_tariff")),
     )
 
     live = {
-        "valley": _float(data.get("current_valley_threshold"), None),
-        "peak": _float(data.get("current_peak_threshold"), None),
-        "effective": _float(data.get("effective_discharge_threshold"), None),
+        "valley": _state_float(hass, entities.get("current_valley_threshold")),
+        "peak": _state_float(hass, entities.get("current_peak_threshold")),
+        "effective": _state_float(hass, entities.get("effective_discharge_threshold")),
     }
 
-    entities = entity_ids(hass, entry_id, coord)
-    notes: list[str] = []
-    missing = [key for key, entity_id in entities.items()
-               if not entity_id and key not in OPTIONAL_REGULATOR_KEYS
-               and key not in MEASUREMENT_KEYS]
+    missing = [key for key in (*REGULATOR_KEYS, *STATUS_SENSOR_KEYS)
+               if not entities.get(key) and key not in OPTIONAL_REGULATOR_KEYS]
     if missing:
         notes.append(f"BSFAI-Entities nicht gefunden: {', '.join(missing)}")
+
     return BsfaiReading(
         points=points,
         settings=settings,
-        currency=getattr(currency, "code", str(currency)),
-        version=_version(),
+        currency=currency,
         live=live,
         entities=entities,
-        efficiency=_efficiency(economics, notes),
-        battery=_battery(hass, entry_id, coord, entities.get("soc"), notes),
+        efficiency=_efficiency(hass, entities, notes),
+        battery=_battery(hass, config, entities, notes),
         notes=notes,
     )
-
-
-def _very_expensive(get_setting, profile) -> float:
-    """Sehr-teuer-Schwelle, 0 = aus.
-
-    BSFAI-Versionen ohne diese Einstellung (spikesch-Fork) haben auch keinen
-    Profil-Default dafuer; ein dort noch gespeicherter Altwert zaehlt nicht.
-    """
-    default = getattr(profile, "default_very_expensive_threshold", None)
-    if default is None:
-        return 0.0
-    return _float(get_setting("very_expensive_threshold", default), 0.0)
-
-
-def _version() -> str | None:
-    try:
-        return importlib.import_module(f"custom_components.{BSFAI_DOMAIN}.const").INTEGRATION_VERSION
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def entity_ids(hass: HomeAssistant, entry_id: str, coord: Any) -> dict[str, Any]:
-    """Regler und Statussensoren ueber ihre festen unique_ids finden - die
-    entity_ids haengen von Sprache und Umbenennungen des Nutzers ab."""
-    registry = er.async_get(hass)
-    found: dict[str, Any] = {}
-    for key in REGULATOR_KEYS:
-        found[key] = registry.async_get_entity_id("number", BSFAI_DOMAIN, f"{entry_id}_{key}")
-    for key in STATUS_SENSOR_KEYS:
-        found[key] = registry.async_get_entity_id(
-            "sensor", BSFAI_DOMAIN, f"{BSFAI_DOMAIN}_{entry_id}_{key}")
-    selected = getattr(coord, "entities", None)
-    native = native_entities(registry, entry_id, coord)
-    found["soc"] = native.get("soc_pct") or _entity(selected, "soc")
-    found.update(measurement_entities(selected, native))
-    return found
-
-
-def is_native(coord: Any) -> bool:
-    """BSFAI 6 spricht direkt mit dem Zendure-Geraet (Cloud, lokales MQTT,
-    ZenSDK) statt ueber HA-Sensoren - dieselbe Bedingung wie in BSFAI."""
-    native = getattr(coord, "native_zendure", None)
-    if native is None:
-        return False
-    data = getattr(getattr(coord, "entry", None), "data", None) or {}
-    return bool(getattr(native, "control_enabled", False)) or data.get("connection_type") == "native"
-
-
-def native_entities(registry: er.EntityRegistry, entry_id: str, coord: Any) -> dict[str, str]:
-    """Sensoren, die BSFAI bei direkter Anbindung selbst anlegt, fuer das
-    gesteuerte Geraet: Schluessel aus NATIVE_SENSOR_KEYS -> entity_id.
-
-    In BSFAIs Einstellung gibt es dann keine Felder fuer Ladestand und
-    Akkuleistung. Leer ohne direkte Anbindung, oder solange BSFAI das Geraet
-    nach dem Start noch nicht gefunden hat.
-    """
-    if not is_native(coord):
-        return {}
-    prefix = f"{BSFAI_DOMAIN}_{entry_id}_native_main_"
-    devices: dict[str, dict[str, str]] = {}
-    for entry in er.async_entries_for_config_entry(registry, entry_id):
-        if entry.domain != "sensor" or entry.disabled_by or not entry.unique_id.startswith(prefix):
-            continue
-        for key in NATIVE_SENSOR_KEYS:
-            if entry.unique_id.endswith(f"_{key}"):
-                # Die Geraete-Kennung hat eine feste Form (ZD_DEVICE_<hash>); so
-                # zaehlt "..._charge_power_w" nicht als "power_w".
-                device = entry.unique_id[len(prefix):-len(key) - 1]
-                if NATIVE_DEVICE_ID.fullmatch(device):
-                    devices.setdefault(device, {})[key] = entry.entity_id
-    selected = _native_device_id(coord)
-    if selected in devices:
-        return devices[selected]
-    # Kennung nicht ermittelbar: nur bei genau einem Geraet ist klar, welches
-    if selected is None and len(devices) == 1:
-        return next(iter(devices.values()))
-    return {}
-
-
-def _native_device_id(coord: Any) -> str | None:
-    """Kennung des gesteuerten Geraets, wie BSFAI sie in die unique_ids schreibt."""
-    device = getattr(coord.native_zendure, "selected_device_id", None)
-    if not device:
-        return None
-    try:
-        module = importlib.import_module(f"custom_components.{BSFAI_DOMAIN}.native_device_overview")
-        return module._public_id("DEVICE", device)
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def _entity(selected: Any, name: str) -> str | None:
-    """Eine in BSFAI eingetragene entity_id; leer oder fehlend -> None."""
-    value = getattr(selected, name, None)
-    return value if isinstance(value, str) and value.strip() else None
-
-
-def _entity_list(selected: Any, *names: str) -> list[str]:
-    """Erste nicht leere Quelle aus BSFAIs Auswahl als Liste: Energiebereiche
-    (BSFAI 6) liefern Tupel, aeltere Versionen einzelne entity_ids."""
-    for name in names:
-        value = getattr(selected, name, None)
-        if isinstance(value, str):
-            value = (value,)
-        if isinstance(value, (list, tuple)):
-            found = list(dict.fromkeys(v for v in value if isinstance(v, str) and v.strip()))
-            if found:
-                return found
-    return []
-
-
-def measurement_entities(selected: Any, native: dict[str, str]) -> dict[str, Any]:
-    """Messsensoren aus BSFAIs Einstellung (coordinator.entities), siehe
-    MEASUREMENT_KEYS. Netz in derselben Reihenfolge wie BSFAIs _get_grid:
-    Netzleistungen (Energiebereich, je Phase oder ein Sensor), sonst
-    Bezugssensoren. Bei Shelly direkt oder ohne Netzmessung gibt es keinen.
-    native: Sensoren der direkten Anbindung, siehe native_entities."""
-    grid_mode = getattr(selected, "grid_mode", None)
-    found: dict[str, Any] = {key: None for key in MEASUREMENT_KEYS}
-    # power_w = Entladen minus Laden, also dasselbe Vorzeichen
-    found["battery_power"] = native.get("power_w") or _entity(selected, "battery_ac_power")
-    if grid_mode not in ("none", "shelly_pro_3em", "shelly_pro_3em_modbus", "shelly_3em"):
-        power = _entity_list(selected, "grid_power_entities", "grid_phase_power_entities")
-        if not power and grid_mode in (None, "single"):
-            power = _entity_list(selected, "grid_power")
-        imports = [] if power else _entity_list(selected, "grid_import_entities")
-        if not power and not imports and grid_mode in (None, "split"):
-            imports = _entity_list(selected, "grid_import")
-        found["grid_power"] = power or None
-        found["grid_import"] = imports or None
-    found["pv"] = _entity_list(selected, "pv_entities", "pv") or None
-    if not found["pv"]:
-        native_pv = native.get("pv_power_w")
-        found["pv"] = [native_pv] if native_pv else _entity_list(selected, "native_pv") or None
-    found["additional_battery_charge"] = _entity(selected, "additional_battery_charge")
-    found["additional_battery_discharge"] = _entity(selected, "additional_battery_discharge")
-    return found

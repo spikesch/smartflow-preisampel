@@ -1,7 +1,7 @@
 """Diagnose herunterladen: alles, was fuer einen Fehlerbericht noetig ist.
 
 Einstellungen > Geraete & Dienste > SmartFlow Preisampel > Menue > Diagnose
-herunterladen. Enthalten sind Versionen, die gefundenen BSFAI-Regler mit ihren
+herunterladen. Enthalten sind Versionen, die verwendeten Entities mit ihren
 Werten, Akkudaten, Selbsttest, eine Zusammenfassung der Preisdaten und die
 letzten Fehler/Hinweise. Keine Preisreihen, keine Zugangsdaten.
 """
@@ -16,7 +16,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 
-from . import bsfai
 from .const import DOMAIN
 
 # Grosse Reihen der Leiter - nur ihre Laenge kommt in die Diagnose
@@ -39,12 +38,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "config_entry_state": str(entry.state),
         "bsfai_entry_id": entry.data.get("bsfai_entry_id"),
     }
-    try:
-        bsfai_coord = bsfai.coordinator(hass, entry.data.get("bsfai_entry_id"))
-        out["bsfai_running"] = True
-        out["bsfai_connection"] = "native" if bsfai.is_native(bsfai_coord) else "home_assistant"
-    except Exception as err:  # noqa: BLE001
-        out["bsfai_running"] = f"nein: {type(err).__name__}"
+    bsfai_entry = hass.config_entries.async_get_entry(entry.data.get("bsfai_entry_id") or "")
+    out["bsfai_state"] = str(bsfai_entry.state) if bsfai_entry else "nicht vorhanden"
+    out["eingerichtet"] = dict(entry.data)
     if coordinator is None:
         out["hinweis"] = "Kein Coordinator - die Integration wurde noch nicht gestartet."
         return out

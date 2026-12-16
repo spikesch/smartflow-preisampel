@@ -3,16 +3,60 @@
     "step": {
       "user": {
         "title": "SmartFlow price traffic light",
-        "description": "Visualises the price levels and decisions of a running Battery SmartFlow AI instance and lets you try its price settings in a simulator. Prices, currency and settings are taken from the selected instance.",
+        "description": "Visualises the price levels and decisions of a running Battery SmartFlow AI instance and lets you try its price settings in a simulator.",
         "data": {
           "bsfai_entry_id": "Battery SmartFlow AI instance"
+        }
+      },
+      "sources": {
+        "title": "Sensors",
+        "description": "Pick the sensor with the price forecast - usually the same one Battery SmartFlow AI uses. Everything else is optional and only adds curves and figures to the card. Price settings and thresholds are read from the Battery SmartFlow AI entities.",
+        "data": {
+          "price_entity": "Price forecast sensor",
+          "soc_entity": "Battery state of charge (%)",
+          "battery_power": "Battery power (W, + = discharging)",
+          "grid_power": "Grid power (W, + = import)",
+          "grid_import": "Grid import power (W), if there is no signed sensor",
+          "pv": "PV power",
+          "additional_battery_charge": "Second battery: charging power",
+          "additional_battery_discharge": "Second battery: discharging power",
+          "capacity_kwh": "Usable battery size",
+          "expensive_threshold": "\"Expensive\" threshold"
+        },
+        "data_description": {
+          "capacity_kwh": "Needed for savings in money and for Optimise. May stay empty if it was taken over from an earlier version or Battery SmartFlow AI connects to the device directly.",
+          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it."
+        }
+      },
+      "reconfigure": {
+        "title": "Change sensors",
+        "description": "Pick the sensor with the price forecast - usually the same one Battery SmartFlow AI uses. Everything else is optional and only adds curves and figures to the card. Price settings and thresholds are read from the Battery SmartFlow AI entities.",
+        "data": {
+          "price_entity": "Price forecast sensor",
+          "soc_entity": "Battery state of charge (%)",
+          "battery_power": "Battery power (W, + = discharging)",
+          "grid_power": "Grid power (W, + = import)",
+          "grid_import": "Grid import power (W), if there is no signed sensor",
+          "pv": "PV power",
+          "additional_battery_charge": "Second battery: charging power",
+          "additional_battery_discharge": "Second battery: discharging power",
+          "capacity_kwh": "Usable battery size",
+          "expensive_threshold": "\"Expensive\" threshold"
+        },
+        "data_description": {
+          "capacity_kwh": "Needed for savings in money and for Optimise. May stay empty if it was taken over from an earlier version or Battery SmartFlow AI connects to the device directly.",
+          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it."
         }
       }
     },
     "abort": {
       "bsfai_missing": "Battery SmartFlow AI is not installed or not set up. Install and configure it first.",
       "bsfai_not_running": "Battery SmartFlow AI is set up but not running. Check its status under Settings > Devices & services.",
-      "already_configured": "This Battery SmartFlow AI instance already has a price traffic light."
+      "already_configured": "This Battery SmartFlow AI instance already has a price traffic light.",
+      "reconfigure_successful": "Saved."
+    },
+    "error": {
+      "no_forecast": "This sensor has no price forecast in the currency of Home Assistant."
     }
   },
   "entity": {
@@ -28,6 +72,11 @@
           "x": "Very expensive"
         }
       }
+    }
+  },
+  "exceptions": {
+    "no_price_entity": {
+      "message": "No price forecast sensor is set. Open the menu of this entry and choose Reconfigure."
     }
   }
 }

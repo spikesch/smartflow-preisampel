@@ -34,6 +34,16 @@ Ein Tipp auf einen Netzbezug-Balken zeigt, wohin der Strom dieser Stunde ging:
 
 Die Bilder zeigen Beispieldaten mit zwei Akkus. Die Farbwelt wählst du im Karten-Editor.
 
+## Neu in 2.1
+
+- **Nur noch öffentliche Entities:** Regler, Schwellen und Ladepreise liest die Preisampel aus den Entities von
+  Battery SmartFlow AI, nicht mehr aus deren internen Funktionen
+- **Eigene Sensorwahl:** Preisprognose, Ladestand, Akku-, Netz- und PV-Leistung und Akkugröße wählst du in der
+  Preisampel selbst und kannst sie jederzeit über **Neu konfigurieren** ändern
+- **Update ohne Handarbeit:** Deine bisherige Auswahl wird beim ersten Start übernommen
+  (siehe [Update von 2.0 oder älter](#update-von-20-oder-älter))
+- Die Karte zeigt als Währung nur noch gültige Drei-Buchstaben-Codes an
+
 ## Neu in 2.0
 
 - **Ladestand-Kurve** des Akkus, den BSFAI steuert, mit eigener Achse rechts (0–100 %)
@@ -41,14 +51,14 @@ Die Bilder zeigen Beispieldaten mit zwei Akkus. Die Farbwelt wählst du im Karte
 - **Netzbezug-Balken** je Stunde in kWh. Ein Tipp darauf zeigt, was gekauft wurde, was es ungefähr gekostet hat und
   **wohin es ging** – geschätzt aufgeteilt auf die Akkus und das Haus, z. B. „1,62 kWh: 0,90 in Akku 2, 0,38 in Zendure, 0,35 ins Haus“
 - **PV-Kurve** mit der aktuellen Leistung
-- **Akku-2-Leiste**: Hast du in BSFAI die Sperr-Sensoren eines zweiten Akkus eingetragen, zeigt eine zweite Leiste unter
+- **Akku-2-Leiste**: Hast du bei der Einrichtung die Leistungssensoren eines zweiten Akkus gewählt, zeigt eine zweite Leiste unter
   der BSFAI-Leiste, wann er geladen und entladen hat. Beide Leisten tragen dann die Namen der Akkus
 - **Drei Farbwelten**: Wattrio, Neon und BSFAI
 - **Eigenes Diagramm** – die Karte braucht kein apexcharts-card mehr
 
-Die Sensoren für Ladestand, Akkuleistung, Netz und PV holt sich die Preisampel aus deiner BSFAI-Einstellung.
-Du musst nichts zusätzlich eintragen. Ist dein Zendure-Gerät in BSFAI 6 direkt angebunden (Cloud, lokales MQTT oder ZenSDK),
-nimmt sie für Ladestand und Akkuleistung die Sensoren, die BSFAI für das Gerät anlegt – für die PV nur, wenn in BSFAI kein PV-Sensor eingetragen ist.
+Die Sensoren für Ladestand, Akkuleistung, Netz und PV wählst du bei der [Einrichtung](#einrichtung). Ist dein Zendure-Gerät
+in BSFAI 6 direkt angebunden (Cloud, lokales MQTT oder ZenSDK), kannst du Ladestand, Akkuleistung und PV leer lassen:
+Dann nimmt die Preisampel die Sensoren, die BSFAI für das Gerät anlegt.
 
 ## Was sie zeigt
 
@@ -79,7 +89,7 @@ gerechnet in 5-Minuten-Schritten: PV deckt zuerst das Haus, PV-Überschuss lädt
 das Netz – aufgeteilt nach dem Anteil, den jeder Akku in diesen 5 Minuten geladen hat. Was vom Netzbezug übrig bleibt,
 ging ins Haus. Die Werte sind keine Abrechnung und nicht als Nachweis gegenüber dem Energieversorger geeignet.
 
-Einzelne Verbraucher kennt die Preisampel nicht – sie sieht nur, was BSFAI sieht.
+Einzelne Verbraucher kennt die Preisampel nicht.
 
 ## Voraussetzungen
 
@@ -88,8 +98,8 @@ Einzelne Verbraucher kennt die Preisampel nicht – sie sieht nur, was BSFAI sie
   (getestet mit 5.1.x und 5.2.x, zuletzt 5.2.6; mit 6.0 geprüft, auch mit Energie-Bereichen aus mehreren Sensoren)
 - Für Ladestand-, Netz- und PV-Kurven: die Sensoren sollten vom Recorder aufgezeichnet werden (Standard in Home Assistant)
 
-Preise, Währung und Regler kommen aus deiner BSFAI-Instanz. Welcher Strompreis-Anbieter dahintersteht
-(Tibber, Nord Pool, EPEX, aWATTar …), spielt keine Rolle, solange BSFAI ihn versteht.
+Regler, Schwellen und Ladepreise liest die Preisampel aus den Entities von BSFAI, die Preise aus dem Sensor mit der
+Preisprognose, den du auswählst – in der Regel derselbe wie in BSFAI (Tibber, Nord Pool, EPEX, aWATTar …).
 
 ## Installation
 
@@ -108,9 +118,19 @@ und Home Assistant neu starten.
 
 1. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „SmartFlow Preisampel“**
 2. Die BSFAI-Instanz auswählen (bei nur einer ist sie schon vorausgewählt)
-3. Dashboard bearbeiten → **Karte hinzufügen** → **„SmartFlow Preisampel“**
+3. Den Sensor mit der Preisprognose wählen. Alles Weitere ist freiwillig: Ladestand, Akku-, Netz- und PV-Leistung und ein
+   zweiter Akku für die Kurven, die Akkugröße für die Ersparnis in € und „Optimieren“. Hast du in BSFAI die Teuer-Schwelle
+   geändert, trage hier denselben Wert ein
+4. Dashboard bearbeiten → **Karte hinzufügen** → **„SmartFlow Preisampel“**
 
 Eine Dashboard-Ressource musst du nicht anlegen, die Integration lädt die Karte selbst.
+
+Ändern lässt sich die Auswahl später im Menü ⋮ des Eintrags unter **Neu konfigurieren**.
+
+### Update von 2.0 oder älter
+
+Du musst nichts tun: Beim ersten Start übernimmt die Preisampel einmalig die Sensoren, die du in BSFAI eingestellt hast.
+Wechselst du danach in BSFAI einen Sensor, stelle ihn auch in der Preisampel um (**Neu konfigurieren**).
 
 ### Karte per YAML
 
@@ -135,11 +155,11 @@ extra_soc_name: Akku 2
 | `extra_soc` | – | Zusätzlicher Ladestand-Sensor, wird als eigene Linie gezeichnet |
 | `extra_soc_name` | Name des Sensors | Name dieser Linie |
 | `soc_lines` | – | Mehrere zusätzliche Linien: Liste aus Sensoren oder aus Einträgen mit `entity` und `name` |
-| `second_name` | „Akku 2“ | Name des zweiten Akkus aus den Sperr-Sensoren von BSFAI |
-| `battery_power` | wie in BSFAI | Akkuleistung in W (+ = Entladen), nur wenn du einen anderen Sensor willst |
-| `grid_power` | wie in BSFAI | Netzleistung in W (+ = Bezug), ein Sensor oder eine Liste |
-| `pv_power` | wie in BSFAI | PV-Leistung in W, ein Sensor oder eine Liste |
-| `wattrio` | `false` | Akkus, Netzbezug und PV aus [Wattrio](https://github.com/spikesch/energiefluss) statt aus BSFAI |
+| `second_name` | „Akku 2“ | Name des zweiten Akkus |
+| `battery_power` | wie in der Integration | Akkuleistung in W (+ = Entladen), nur wenn du einen anderen Sensor willst |
+| `grid_power` | wie in der Integration | Netzleistung in W (+ = Bezug), ein Sensor oder eine Liste |
+| `pv_power` | wie in der Integration | PV-Leistung in W, ein Sensor oder eine Liste |
+| `wattrio` | `false` | Akkus, Netzbezug und PV aus [Wattrio](https://github.com/spikesch/energiefluss) |
 
 Die Karte folgt der Sprache von Home Assistant (Deutsch oder Englisch).
 
@@ -251,9 +271,9 @@ mitläuft (z. B. „20 % · 3,8 ct/kWh“). BSFAI nutzt die Gewinnmarge an zwei 
 
 ## Bitte beachten
 
-- **Interne Schnittstellen:** Die Preisampel liest ihre Werte aus der laufenden BSFAI-Instanz, teilweise über
-  interne, nicht dokumentierte Funktionen. Ein BSFAI-Update kann sie deshalb ausbremsen. Dann zeigt die Karte
-  „nicht kompatibel“ oder der Selbsttest warnt – bitte [hier melden](https://github.com/spikesch/smartflow-preisampel/issues).
+- **Abhängigkeit von BSFAI:** Die Preisampel liest die Entities von BSFAI und baut deren Formeln nach. Ein BSFAI-Update
+  kann beides ändern. Dann meldet die Integration die fehlende Entity oder der Selbsttest warnt – bitte
+  [hier melden](https://github.com/spikesch/smartflow-preisampel/issues).
 - **„In BSFAI übernehmen“ ändert echte Einstellungen deines Speichers.** Die Nutzung erfolgt auf eigenes Risiko.
   Gesetzt werden nur die Regler, die du verschoben hast, und nur innerhalb der Grenzen, die BSFAI selbst vorgibt.
 - Die Preisampel enthält keinen Code von Battery SmartFlow AI, sie ruft die installierte Integration nur zur Laufzeit auf.

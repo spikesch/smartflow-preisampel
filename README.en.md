@@ -33,6 +33,16 @@ Tapping a grid import bar shows where that hour's electricity went:
 
 The pictures show sample data with two batteries. You choose the colour scheme in the card editor.
 
+## New in 2.1
+
+- **Public entities only:** settings, thresholds and charge prices are read from Battery SmartFlow AI's entities,
+  no longer from its internal functions
+- **Your own sensor selection:** price forecast, state of charge, battery, grid and PV power and battery size are
+  chosen in the price traffic light itself and can be changed any time via **Reconfigure**
+- **Nothing to do when updating:** your previous selection is taken over on first start
+  (see [Updating from 2.0 or earlier](#updating-from-20-or-earlier))
+- The card only displays valid three-letter currency codes
+
 ## New in 2.0
 
 - **State of charge curve** of the battery BSFAI controls, with its own axis on the right (0–100 %)
@@ -40,14 +50,14 @@ The pictures show sample data with two batteries. You choose the colour scheme i
 - **Grid import bars** per hour in kWh. Tapping one shows what was bought, roughly what it cost and **where it went** –
   an estimated split between the batteries and the house, e.g. “1.62 kWh: 0.90 into battery 2, 0.38 into Zendure, 0.35 into the house”
 - **PV curve** with the current power
-- **Battery 2 strip**: if you entered the blocking sensors of a second battery in BSFAI, a second strip below the BSFAI
+- **Battery 2 strip**: if you chose the power sensors of a second battery during setup, a second strip below the BSFAI
   strip shows when it charged and discharged. Both strips then carry the battery names
 - **Three colour schemes**: Wattrio, Neon and BSFAI
 - **Own chart** – the card no longer needs apexcharts-card
 
-The price traffic light takes the sensors for state of charge, battery power, grid and PV from your BSFAI settings.
-You don't need to enter anything extra. If your Zendure device is connected directly in BSFAI 6 (cloud, local MQTT or ZenSDK),
-it uses the sensors BSFAI creates for the device for state of charge and battery power – and for PV only if no PV sensor is set in BSFAI.
+You choose the sensors for state of charge, battery power, grid and PV during [setup](#setup). If your Zendure device is
+connected directly in BSFAI 6 (cloud, local MQTT or ZenSDK), you can leave state of charge, battery power and PV empty:
+the price traffic light then uses the sensors BSFAI creates for the device.
 
 ## What it shows
 
@@ -78,7 +88,7 @@ The split shown for a grid import bar is an **estimate** from the measurements i
 charging – split by how much each battery charged in those 5 minutes. Whatever is left of the grid import went into
 the house. The values are not a bill and not suitable as evidence towards your energy supplier.
 
-The price traffic light does not know individual appliances – it only sees what BSFAI sees.
+The price traffic light does not know individual appliances.
 
 ## Requirements
 
@@ -87,8 +97,8 @@ The price traffic light does not know individual appliances – it only sees wha
   (tested with 5.1.x and 5.2.x, most recently 5.2.6; checked against 6.0, including energy scopes made of several sensors)
 - For the state of charge, grid and PV curves the sensors should be recorded by the recorder (Home Assistant default)
 
-Prices, currency and settings come from your BSFAI instance. The electricity price provider behind it
-(Tibber, Nord Pool, EPEX, aWATTar …) does not matter as long as BSFAI supports it.
+Settings, thresholds and charge prices are read from BSFAI's entities, the prices from the price forecast sensor you
+choose – usually the same one as in BSFAI (Tibber, Nord Pool, EPEX, aWATTar …).
 
 ## Installation
 
@@ -107,9 +117,19 @@ and restart Home Assistant.
 
 1. **Settings → Devices & services → Add integration → “SmartFlow Preisampel”**
 2. Select the BSFAI instance (preselected if there is only one)
-3. Edit a dashboard → **Add card** → **“SmartFlow Preisampel”**
+3. Choose the price forecast sensor. Everything else is optional: state of charge, battery, grid and PV power and a second
+   battery for the curves, the battery size for the saving in € and “Optimise”. If you changed the expensive threshold
+   in BSFAI, enter the same value here
+4. Edit a dashboard → **Add card** → **“SmartFlow Preisampel”**
 
 There is no need to add a dashboard resource – the integration loads the card itself.
+
+You can change the selection later via **Reconfigure** in the entry's ⋮ menu.
+
+### Updating from 2.0 or earlier
+
+There is nothing to do: on first start the price traffic light takes over, once, the sensors you set up in BSFAI.
+If you change a sensor in BSFAI afterwards, change it here as well (**Reconfigure**).
 
 ### Card in YAML
 
@@ -134,11 +154,11 @@ extra_soc_name: Battery 2
 | `extra_soc` | – | Additional state of charge sensor, drawn as its own line |
 | `extra_soc_name` | sensor name | Name of that line |
 | `soc_lines` | – | Several additional lines: a list of sensors or of entries with `entity` and `name` |
-| `second_name` | “Battery 2” | Name of the second battery from BSFAI's blocking sensors |
-| `battery_power` | as in BSFAI | Battery power in W (+ = discharging), only if you want a different sensor |
-| `grid_power` | as in BSFAI | Grid power in W (+ = import), one sensor or a list |
-| `pv_power` | as in BSFAI | PV power in W, one sensor or a list |
-| `wattrio` | `false` | Batteries, grid import and PV from [Wattrio](https://github.com/spikesch/energiefluss) instead of BSFAI |
+| `second_name` | “Battery 2” | Name of the second battery |
+| `battery_power` | as in the integration | Battery power in W (+ = discharging), only if you want a different sensor |
+| `grid_power` | as in the integration | Grid power in W (+ = import), one sensor or a list |
+| `pv_power` | as in the integration | PV power in W, one sensor or a list |
+| `wattrio` | `false` | Batteries, grid import and PV from [Wattrio](https://github.com/spikesch/energiefluss) |
 
 The card follows the Home Assistant language (German or English).
 
@@ -248,9 +268,9 @@ you move it (e.g. “20 % · 3.8 ct/kWh”). BSFAI uses the profit margin in two
 
 ## Please note
 
-- **Internal interfaces:** the price traffic light reads its values from the running BSFAI instance, partly via
-  internal, undocumented functions. A BSFAI update can therefore break it. The card will then show
-  “not compatible” or the self-test will warn – please report it [here](https://github.com/spikesch/smartflow-preisampel/issues).
+- **Dependence on BSFAI:** the price traffic light reads BSFAI's entities and re-implements its formulas. A BSFAI update
+  can change either. The integration then reports the missing entity or the self-test warns – please report it
+  [here](https://github.com/spikesch/smartflow-preisampel/issues).
 - **“Apply to BSFAI” changes real settings of your battery.** Use at your own risk. Only the sliders you moved
   are written, and only within the limits BSFAI itself defines.
 - The price traffic light contains no code from Battery SmartFlow AI; it only calls the installed integration at runtime.

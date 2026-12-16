@@ -1,4 +1,4 @@
-"""Rechnet die Preisleiter, sobald BSFAI neue Werte hat."""
+"""Rechnet die Preisleiter, sobald sich Preise oder BSFAI-Werte aendern."""
 
 from __future__ import annotations
 
@@ -8,12 +8,14 @@ from collections import deque
 from datetime import timedelta
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from . import bsfai
-from .const import DOMAIN
+from .const import CONF_BSFAI_ENTRY, DOMAIN
 from .ladder import fill_gaps, ladder, split_slots
 
 _LOGGER = logging.getLogger(__name__)
@@ -24,17 +26,21 @@ SELFTEST_TOLERANCE = 0.0005
 
 
 class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    def __init__(self, hass: HomeAssistant, bsfai_entry_id: str) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, bsfai_version: str | None = None) -> None:
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
-            # Rueckfallebene; im Normalfall stoesst BSFAI jede Aktualisierung an.
+            # Rueckfallebene; im Normalfall stossen Zustandsaenderungen die Berechnung an.
             update_interval=timedelta(minutes=5),
         )
-        self.bsfai_entry_id = bsfai_entry_id
-        self._bsfai_coord: Any = None
-        self._unsub_bsfai: CALLBACK_TYPE | None = None
+        self.bsfai_entry_id = entry.data[CONF_BSFAI_ENTRY]
+        self.config = dict(entry.data)
+        self.bsfai_version = bsfai_version
+        self._watched: list[str] = []
+        self._unsub_states: CALLBACK_TYPE | None = None
+        self._unsub_time: CALLBACK_TYPE | None = None
         # Fuer "Diagnose herunterladen": die letzten Fehler/Hinweise und der
         # Stand des letzten Abrufs - auch wenn die Einrichtung scheitert.
         self.events: deque[dict[str, str]] = deque(maxlen=30)
@@ -52,29 +58,34 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         })
 
     @callback
-    def _follow_bsfai(self) -> None:
-        """An den BSFAI-Coordinator haengen. Nach einem Reload von BSFAI ist das
-        ein neues Objekt - dann neu anmelden."""
-        try:
-            coord = bsfai.coordinator(self.hass, self.bsfai_entry_id)
-        except bsfai.BsfaiNotRunning:
+    def _follow(self) -> None:
+        """Auf Zustandsaenderungen der verwendeten Entities hoeren. Kommt eine
+        dazu (z. B. BSFAI neu eingerichtet), neu anmelden."""
+        watched = bsfai.watched_entities(bsfai.entity_ids(self.hass, self.bsfai_entry_id, self.config))
+        if watched == self._watched:
             return
-        if coord is self._bsfai_coord:
-            return
-        self.detach()
-        self._bsfai_coord = coord
-        self._unsub_bsfai = coord.async_add_listener(self._bsfai_updated)
+        if self._unsub_states is not None:
+            self._unsub_states()
+        self._watched = watched
+        self._unsub_states = async_track_state_change_event(self.hass, watched, self._changed)
 
     @callback
-    def _bsfai_updated(self) -> None:
+    def follow_time(self) -> None:
+        """Zu jeder Viertelstunde neu rechnen - dann beginnt ein neuer Slot."""
+        self._unsub_time = async_track_time_change(
+            self.hass, self._changed, minute=(0, 15, 30, 45), second=5)
+
+    @callback
+    def _changed(self, _event: Any) -> None:
         self.hass.async_create_task(self.async_request_refresh())
 
     @callback
     def detach(self) -> None:
-        if self._unsub_bsfai is not None:
-            self._unsub_bsfai()
-            self._unsub_bsfai = None
-        self._bsfai_coord = None
+        for unsub in (self._unsub_states, self._unsub_time):
+            if unsub is not None:
+                unsub()
+        self._unsub_states = self._unsub_time = None
+        self._watched = []
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
@@ -90,11 +101,11 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"{type(err).__name__}: {err}") from err
 
     def _update(self, now: Any) -> dict[str, Any]:
-        self._follow_bsfai()
+        self._follow()
         try:
-            reading = bsfai.read(self.hass, self.bsfai_entry_id, now)
+            reading = bsfai.read(self.hass, self.bsfai_entry_id, self.config, now)
         except bsfai.BsfaiNotRunning as err:
-            raise UpdateFailed("Battery SmartFlow AI läuft nicht") from err
+            raise UpdateFailed(str(err)) from err
         except bsfai.BsfaiIncompatible as err:
             raise UpdateFailed(f"Battery SmartFlow AI nicht kompatibel: {err}") from err
 
@@ -120,7 +131,7 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return {
             "ladder": result,
             "entities": reading.entities,
-            "bsfai_version": reading.version,
+            "bsfai_version": self.bsfai_version,
             "selftest": check,
         }
 

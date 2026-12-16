@@ -12,11 +12,14 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
-from .const import CARD_FILENAME, CONF_BSFAI_ENTRY, DOMAIN, STATIC_URL
+from .const import BSFAI_DOMAIN, CARD_FILENAME, CONF_BSFAI_ENTRY, CONF_PRICE_ENTITY, DOMAIN, STATIC_URL
 from .coordinator import PreisampelCoordinator
+from .legacy import settings_from_bsfai
 
 PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -56,14 +59,32 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """1 -> 2: die bisherige Sensor-Auswahl uebernehmen, siehe legacy.py."""
+    if entry.version > 2:
+        return False
+    if entry.version == 1:
+        data = {**settings_from_bsfai(hass, entry.data[CONF_BSFAI_ENTRY]), **entry.data}
+        hass.config_entries.async_update_entry(entry, data=data, version=2)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: PreisampelEntry) -> bool:
-    coordinator = PreisampelCoordinator(hass, entry.data[CONF_BSFAI_ENTRY])
+    if not entry.data.get(CONF_PRICE_ENTITY):
+        raise ConfigEntryError(translation_domain=DOMAIN, translation_key="no_price_entity")
+    try:
+        bsfai_version = str((await async_get_integration(hass, BSFAI_DOMAIN)).version)
+    except Exception:  # noqa: BLE001
+        bsfai_version = None
+    coordinator = PreisampelCoordinator(hass, entry, bsfai_version)
     # Schon vor dem ersten Abruf ablegen: scheitert die Einrichtung, kann
     # "Diagnose herunterladen" trotzdem die Fehler dieses Versuchs zeigen.
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    # Vor dem ersten Abruf: auch bei gescheiterter Einrichtung wieder abmelden
+    entry.async_on_unload(coordinator.detach)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
-    entry.async_on_unload(coordinator.detach)
+    coordinator.follow_time()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
