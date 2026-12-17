@@ -43,6 +43,7 @@ def _number(minimum: float, maximum: float, unit: str) -> selector.NumberSelecto
 
 class PreisampelConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 2
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         self._bsfai_entry_id: str | None = None

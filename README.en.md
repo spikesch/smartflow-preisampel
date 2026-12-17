@@ -247,7 +247,8 @@ they are.
   in euros. Energy still in the battery at the end of the price forecast counts as neither gain nor loss.
 - If several settings are equally good, the button picks the one closest to the current values.
 - The calculation needs battery capacity, state of charge, limits, power values and base load from BSFAI. If any of
-  them is missing, the button says which.
+  them is missing, the button says which. If only the battery size is missing, you can enter it yourself: ⋮ menu →
+  **Reconfigure** → “Usable battery size”.
 
 ### The “profit margin” setting
 

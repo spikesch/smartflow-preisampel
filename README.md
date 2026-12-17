@@ -250,7 +250,8 @@ die Schieber darauf. Darunter steht, wie sich die geschätzte Ersparnis dadurch 
   Verlust.
 - Bei gleich guten Ergebnissen wählt der Knopf die Einstellung, die am nächsten an den bisherigen Werten liegt.
 - Für die Rechnung braucht die Preisampel Akkugröße, Ladestand, Grenzen, Leistungen und Grundlast aus BSFAI. Fehlt
-  etwas davon, sagt der Knopf, was.
+  etwas davon, sagt der Knopf, was. Fehlt nur die Akkugröße, kannst du sie selbst eintragen: Menü ⋮ →
+  **Neu konfigurieren** → „Nutzbare Akkugröße“.
 
 ### Der Regler „Gewinnmarge“
 

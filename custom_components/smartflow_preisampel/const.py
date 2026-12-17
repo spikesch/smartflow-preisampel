@@ -16,6 +16,8 @@ CONF_CAPACITY = "capacity_kwh"
 CONF_EXPENSIVE_THRESHOLD = "expensive_threshold"
 # Nur von der Uebernahme aus 2.0 gesetzt: Groesse je Akkupack, mal BSFAIs Anzahl
 CONF_PACK_CAPACITY = "pack_capacity_kwh"
+# Ebenso: in BSFAI von Hand eingetragene Groesse, falls die Sensoren keine liefern
+CONF_CAPACITY_FALLBACK = "capacity_fallback_kwh"
 
 # Felder des Einrichtungsformulars
 SOURCE_KEYS = (
@@ -87,8 +89,9 @@ MEASUREMENT_KEYS = (
 )
 
 # Sensoren, die BSFAI 6 bei direkter Anbindung des Zendure-Geraets selbst anlegt
-# (unique_id-Suffix): Ladestand, Akkuleistung (+ = Entladen), PV am Geraet, Groesse.
-NATIVE_SENSOR_KEYS = ("soc_pct", "power_w", "pv_power_w", "capacity_kwh")
+# (unique_id-Suffix): Ladestand, Akkuleistung (+ = Entladen), PV am Geraet,
+# Groesse, Anzahl Packs.
+NATIVE_SENSOR_KEYS = ("soc_pct", "power_w", "pv_power_w", "capacity_kwh", "pack_count")
 
 # BSFAI-Defaults (const.py 5.1.2) als letzte Rueckfallebene.
 DEFAULT_VALLEY_FACTOR = 0.85

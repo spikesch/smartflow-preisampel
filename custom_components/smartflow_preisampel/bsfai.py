@@ -15,7 +15,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -25,6 +25,7 @@ from .const import (
     CONF_ADDITIONAL_DISCHARGE,
     CONF_BATTERY_POWER,
     CONF_CAPACITY,
+    CONF_CAPACITY_FALLBACK,
     CONF_EXPENSIVE_THRESHOLD,
     CONF_GRID_IMPORT,
     CONF_GRID_POWER,
@@ -120,10 +121,33 @@ def native_devices(registry: er.EntityRegistry, entry_id: str) -> dict[str, dict
     return devices
 
 
-def _native(registry: er.EntityRegistry, entry_id: str) -> dict[str, str]:
-    """Nur bei genau einem Geraet ist klar, welches gemeint ist."""
+def _native(registry: er.EntityRegistry, entry_id: str, config: Mapping[str, Any]) -> dict[str, str]:
+    """Das gemeinte Geraet: bei mehreren das, dessen Ladestand gewaehlt ist."""
     devices = native_devices(registry, entry_id)
-    return next(iter(devices.values())) if len(devices) == 1 else {}
+    if len(devices) == 1:
+        return next(iter(devices.values()))
+    soc = config.get(CONF_SOC_ENTITY)
+    return next((found for found in devices.values() if soc and found.get("soc_pct") == soc), {})
+
+
+def _native_packs(hass: HomeAssistant, registry: er.EntityRegistry, entry_id: str,
+                  native: Mapping[str, str]) -> list[str]:
+    """Groessen-Sensoren der Akkupacks, die in HA am gewaehlten Geraet haengen."""
+    main = next((entry for key in NATIVE_SENSOR_KEYS
+                 if (entry := registry.async_get(native.get(key) or "")) and entry.device_id), None)
+    if main is None:
+        return []
+    prefix = f"{BSFAI_DOMAIN}_{entry_id}_native_pack_"
+    devices = dr.async_get(hass)
+    found = []
+    for entry in er.async_entries_for_config_entry(registry, entry_id):
+        if (entry.domain != "sensor" or entry.disabled_by or not entry.device_id
+                or not entry.unique_id.startswith(prefix) or not entry.unique_id.endswith("_capacity_kwh")):
+            continue
+        pack = devices.async_get(entry.device_id)
+        if pack is not None and pack.via_device_id == main.device_id:
+            found.append(entry.entity_id)
+    return sorted(found)
 
 
 def measurement_entities(config: Mapping[str, Any], native: Mapping[str, str]) -> dict[str, Any]:
@@ -143,20 +167,22 @@ def measurement_entities(config: Mapping[str, Any], native: Mapping[str, str]) -
 def entity_ids(hass: HomeAssistant, entry_id: str, config: Mapping[str, Any]) -> dict[str, Any]:
     """Alle entity_ids: BSFAIs Regler und Sensoren plus die gewaehlten Messsensoren."""
     registry = er.async_get(hass)
-    native = _native(registry, entry_id)
+    native = _native(registry, entry_id, config)
     found: dict[str, Any] = dict(regulator_entities(registry, entry_id))
     found["price"] = config.get(CONF_PRICE_ENTITY)
     found["soc"] = config.get(CONF_SOC_ENTITY) or native.get("soc_pct")
     found["native_capacity"] = native.get("capacity_kwh")
+    found["native_pack_count"] = native.get("pack_count")
+    found["native_packs"] = _native_packs(hass, registry, entry_id, native)
     found.update(measurement_entities(config, native))
     return found
 
 
 def watched_entities(entities: Mapping[str, Any]) -> list[str]:
     """Entities, deren Aenderung eine neue Berechnung ausloest."""
-    keys = ("price", "soc", "native_capacity", "battery_packs",
+    keys = ("price", "soc", "native_capacity", "native_pack_count", "battery_packs",
             *REGULATOR_KEYS, *BATTERY_NUMBERS.values(), *VALUE_SENSOR_KEYS)
-    return sorted({entities[key] for key in keys if entities.get(key)})
+    return sorted({entities[key] for key in keys if entities.get(key)} | set(entities["native_packs"]))
 
 
 def _require(hass: HomeAssistant, entities: Mapping[str, Any], key: str) -> float:
@@ -172,9 +198,23 @@ def _require(hass: HomeAssistant, entities: Mapping[str, Any], key: str) -> floa
     return value
 
 
+def _packs_capacity(hass: HomeAssistant, entities: Mapping[str, Any]) -> float | None:
+    """Summe der einzelnen Akkupacks. BSFAIs Sensor fuer das ganze Geraet steht
+    auf "unbekannt", solange ein Pack keinen frischen Ladestand meldet; die
+    Groesse der Packs bleibt dabei bekannt. Nur wenn kein Pack fehlt: lieber
+    keine Groesse als eine zu kleine."""
+    sizes = [_state_float(hass, entity_id) for entity_id in entities.get("native_packs") or ()]
+    known = [size for size in sizes if size]
+    count = _state_float(hass, entities.get("native_pack_count"))
+    # Ein ausgebautes Pack bleibt ohne Wert in HA stehen - dann zaehlt BSFAIs Anzahl
+    expected = int(count) if count else len(sizes)
+    return round(sum(known), 3) if known and len(known) == expected else None
+
+
 def _capacity(hass: HomeAssistant, config: Mapping[str, Any], entities: Mapping[str, Any]) -> float | None:
     """Akkugroesse: eigene Angabe, sonst Kapazitaet je Pack x BSFAIs Anzahl
-    Packs, sonst BSFAIs Sensor bei direkter Anbindung."""
+    Packs, sonst BSFAIs Sensoren bei direkter Anbindung, zuletzt die in BSFAI
+    von Hand eingetragene Groesse (BSFAI nutzt sie bei unbekanntem Packtyp)."""
     own = _float(config.get(CONF_CAPACITY))
     if own:
         return own
@@ -182,7 +222,9 @@ def _capacity(hass: HomeAssistant, config: Mapping[str, Any], entities: Mapping[
     packs = _state_float(hass, entities.get("battery_packs"))
     if per_pack and packs:
         return per_pack * int(packs)
-    return _state_float(hass, entities.get("native_capacity"))
+    return (_state_float(hass, entities.get("native_capacity"))
+            or _packs_capacity(hass, entities)
+            or _float(config.get(CONF_CAPACITY_FALLBACK)))
 
 
 def _battery(hass: HomeAssistant, config: Mapping[str, Any], entities: Mapping[str, Any],

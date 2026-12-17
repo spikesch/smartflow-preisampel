@@ -19,7 +19,7 @@ from homeassistant.loader import async_get_integration
 
 from .const import BSFAI_DOMAIN, CARD_FILENAME, CONF_BSFAI_ENTRY, CONF_PRICE_ENTITY, DOMAIN, STATIC_URL
 from .coordinator import PreisampelCoordinator
-from .legacy import settings_from_bsfai
+from .legacy import missing_from_2_1_0, settings_from_bsfai
 
 PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -60,12 +60,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """1 -> 2: die bisherige Sensor-Auswahl uebernehmen, siehe legacy.py."""
+    """1 -> 2: die bisherige Sensor-Auswahl uebernehmen, siehe legacy.py.
+    2.1 -> 2.2: die dabei vergessene, in BSFAI eingetragene Akkugroesse."""
     if entry.version > 2:
         return False
     if entry.version == 1:
         data = {**settings_from_bsfai(hass, entry.data[CONF_BSFAI_ENTRY]), **entry.data}
-        hass.config_entries.async_update_entry(entry, data=data, version=2)
+        hass.config_entries.async_update_entry(entry, data=data, version=2, minor_version=2)
+    elif entry.version == 2 and entry.minor_version < 2:
+        data = {**missing_from_2_1_0(hass, entry.data[CONF_BSFAI_ENTRY]), **entry.data}
+        hass.config_entries.async_update_entry(entry, data=data, minor_version=2)
     return True
 
 

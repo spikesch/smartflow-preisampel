@@ -21,7 +21,7 @@ from .const import (
     CONF_ADDITIONAL_CHARGE,
     CONF_ADDITIONAL_DISCHARGE,
     CONF_BATTERY_POWER,
-    CONF_CAPACITY,
+    CONF_CAPACITY_FALLBACK,
     CONF_EXPENSIVE_THRESHOLD,
     CONF_GRID_IMPORT,
     CONF_GRID_POWER,
@@ -50,6 +50,22 @@ def _scope(options: Mapping[str, Any], device: str | None) -> Mapping[str, Any]:
     group = next((gid for gid, g in groups.items() if device and device in (g.get("members") or ())), None)
     scopes = (options.get("energy_scopes") or {}).get("scopes") or {}
     return next((s for s in scopes.values() if group and str(group) in (s.get("group_ids") or ())), {})
+
+
+def capacity_override(options: Mapping[str, Any]) -> float | None:
+    """In BSFAI von Hand eingetragene Akkugroesse; 0 heisst dort "keine"."""
+    try:
+        value = float(options.get("native_capacity_override_kwh") or 0)
+    except (TypeError, ValueError):
+        return None
+    return value if 0 < value < float("inf") else None
+
+
+def missing_from_2_1_0(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
+    """Was die Uebernahme in 2.1.0 ausgelassen hat: die eingetragene Akkugroesse."""
+    entry = hass.config_entries.async_get_entry(entry_id)
+    value = capacity_override(entry.options or {}) if entry else None
+    return {CONF_CAPACITY_FALLBACK: value} if value else {}
 
 
 def settings_from_bsfai(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
@@ -97,9 +113,7 @@ def settings_from_bsfai(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
         soc = native.get("soc_pct") or soc
         battery_power = native.get("power_w") or battery_power
         pv = pv or _list(native.get("pv_power_w"))
-        out[CONF_CAPACITY] = None
-        if not native.get("capacity_kwh"):
-            out[CONF_CAPACITY] = options.get("native_capacity_override_kwh")
+        out[CONF_CAPACITY_FALLBACK] = capacity_override(options)
     else:
         out[CONF_PACK_CAPACITY] = data.get("pack_capacity_kwh")
 
