@@ -32,6 +32,8 @@ const PA_TEXT = {
     reset: "Auf echte Werte", apply: "In BSFAI übernehmen",
     apply_confirm: "Diese Werte in Battery SmartFlow AI übernehmen? BSFAI regelt danach damit.",
     applied: "Übernommen.",
+    applying: (i, n) => `Übernehme ${i} von ${n} … BSFAI lädt nach jedem Wert kurz neu.`,
+    apply_failed: (names) => `Nicht übernommen: ${names}. BSFAI war nicht rechtzeitig wieder bereit – bitte noch einmal übernehmen.`,
     no_entity: "Entity nicht gefunden",
     unavailable: "Keine Daten: Battery SmartFlow AI läuft nicht oder ist nicht kompatibel (siehe HA-Protokoll).",
     mismatch: "Achtung: Diese BSFAI-Version rechnet die Schwellen anders als die Ampel. Die Farben können abweichen.",
@@ -72,6 +74,8 @@ const PA_TEXT = {
     reset: "Back to real values", apply: "Apply to BSFAI",
     apply_confirm: "Apply these values to Battery SmartFlow AI? BSFAI will regulate with them.",
     applied: "Applied.",
+    applying: (i, n) => `Applying ${i} of ${n} … BSFAI briefly reloads after each value.`,
+    apply_failed: (names) => `Not applied: ${names}. BSFAI was not ready again in time – please apply once more.`,
     no_entity: "Entity not found",
     unavailable: "No data: Battery SmartFlow AI is not running or not compatible (see the HA log).",
     mismatch: "Warning: this BSFAI version calculates its thresholds differently. Colours may be off.",
@@ -149,6 +153,8 @@ const PA_AI_ACT = {
   standby: "i", manual: "i",
 };
 const PA_SVG = "http://www.w3.org/2000/svg";
+
+const paSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function paLang(hass) {
   const code = ((hass && (hass.locale?.language || hass.language)) || "en").slice(0, 2);
@@ -476,7 +482,8 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (st.state === "unavailable" || !st.attributes?.ladder) { this._message(t.unavailable, "warn"); return; }
     const V = this._view();
     if (!V) { this._message(t.no_prices, "info"); return; }
-    if (!this._applied) this._message((st.attributes.selftest || {}).status === "mismatch" ? t.mismatch : "", "warn");
+    if (this._applyError && !this._applying) this._message(this._applyError, "warn");
+    else if (!this._applied && !this._applying) this._message((st.attributes.selftest || {}).status === "mismatch" ? t.mismatch : "", "warn");
     this._syncSimulatorFromReal(false);
     if (this._sim) this._markDirty();
     this._V = V;
@@ -1390,7 +1397,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       this._markDirty();
       this._update();
     });
-    box.querySelector(".reset").addEventListener("click", () => { this._optNote = null; this._syncSimulatorFromReal(true); this._markDirty(); this._update(); });
+    box.querySelector(".reset").addEventListener("click", () => { this._optNote = null; this._applyError = null; this._syncSimulatorFromReal(true); this._markDirty(); this._update(); });
     box.querySelector(".apply").addEventListener("click", () => this._apply());
     box.querySelector(".optimize").addEventListener("click", () => this._optimize());
     this._syncSimulatorFromReal(true);
@@ -1436,22 +1443,87 @@ class SmartflowPreisampelCard extends HTMLElement {
   _markDirty() {
     const dirty = this._sim.on && this._regulators().some((r) => this._real(r.key) !== this._sim[r.key]);
     this._sim.touched = dirty;
-    this.shadowRoot.querySelector(".apply").disabled = !dirty;
-    this.shadowRoot.querySelector(".reset").disabled = !dirty;
+    this.shadowRoot.querySelector(".apply").disabled = !dirty || !!this._applying;
+    this.shadowRoot.querySelector(".reset").disabled = !dirty || !!this._applying;
   }
 
   async _apply() {
     const t = this._t();
-    if (!confirm(t.apply_confirm)) return;
-    for (const r of this._regulators()) {
-      if (this._real(r.key) === this._sim[r.key]) continue;
-      await this._hass.callService("number", "set_value", { entity_id: r.entity, value: this._sim[r.key] });
+    if (this._applying || !confirm(t.apply_confirm)) return;
+    // Ziele und BSFAI-Eintrag vorher festhalten: waehrend BSFAI neu laedt,
+    // koennen Zustaende und Attribute kurz fehlen.
+    const entryId = this._state()?.attributes?.bsfai_entry_id;
+    const todo = this._regulators().filter((r) => this._real(r.key) !== this._sim[r.key])
+      .map((r) => ({ entity: r.entity, label: r.label, value: this._sim[r.key] }));
+    this._applying = true;
+    this._applyError = null;
+    this._markDirty();
+    const failed = [];
+    try {
+      for (const [i, r] of todo.entries()) {
+        this._message(t.applying(i + 1, todo.length), "info");
+        if (!(await this._setRegulator(entryId, r))) failed.push(r.label);
+      }
+    } finally {
+      this._applying = false;
+    }
+    if (failed.length) {
+      this._applyError = t.apply_failed(failed.join(", "));
+      this._message(this._applyError, "warn");
+      this._markDirty();
+      return;
     }
     this._sim.touched = false;
     this._markDirty();
     this._applied = true;
     this._message(t.applied, "info");
     setTimeout(() => { this._applied = false; this._message("", "info"); }, 4000);
+  }
+
+  /* BSFAI laedt sich nach jedem gesetzten Regler komplett neu (Issue 7). Ein
+     Wert, der in dieses Neuladen faellt, geht verloren. Deshalb vor jedem
+     Regler warten, bis BSFAI wieder bereit ist, und danach pruefen, ob der
+     Wert nach dem Neuladen noch stimmt. */
+  async _setRegulator(entryId, r) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!(await this._bsfaiReady(entryId, r.entity, 0))) return false;
+      try {
+        await this._hass.callService("number", "set_value", { entity_id: r.entity, value: r.value });
+      } catch (err) {
+        console.warn("SmartFlow Preisampel: set_value fehlgeschlagen", r.entity, err);
+        continue;
+      }
+      if ((await this._bsfaiReady(entryId, r.entity, 1000)) && this._isValue(r.entity, r.value)) return true;
+    }
+    return false;
+  }
+
+  /* Bereit: BSFAIs Eintrag ist geladen und der Regler hat einen Wert. settle:
+     erst so lange warten, damit ein gerade ausgeloestes Neuladen anlaeuft. */
+  async _bsfaiReady(entryId, entity, settle) {
+    if (settle) await paSleep(settle);
+    const end = Date.now() + 90000;
+    while (Date.now() < end) {
+      const st = this._hass.states[entity];
+      if (st && st.state !== "unavailable" && st.state !== "unknown" && (await this._bsfaiLoaded(entryId))) return true;
+      await paSleep(500);
+    }
+    return false;
+  }
+
+  async _bsfaiLoaded(entryId) {
+    if (!entryId) return true;
+    try {
+      const entries = await this._hass.callWS({ type: "config_entries/get", domain: "battery_smartflow_ai" });
+      return entries.some((e) => e.entry_id === entryId && e.state === "loaded");
+    } catch (err) {
+      return true; // ohne diese Abfrage reicht, dass der Regler einen Wert hat
+    }
+  }
+
+  _isValue(entity, value) {
+    const v = parseFloat(this._hass.states[entity]?.state);
+    return !isNaN(v) && Math.abs(v - value) < 1e-4;
   }
 
   // ---------- Hilfen ----------

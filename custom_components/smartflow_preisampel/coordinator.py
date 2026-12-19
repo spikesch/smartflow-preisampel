@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 import traceback
 from collections import deque
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -23,6 +23,12 @@ _LOGGER = logging.getLogger(__name__)
 # Toleranz des Selbsttests: BSFAI rundet seine Sensoren nicht, wir runden auf
 # 5 Stellen - alles darueber ist eine echte Abweichung der Formel.
 SELFTEST_TOLERANCE = 0.0005
+
+# BSFAI laedt sich bei jeder Aenderung eines Reglers komplett neu (Issue 7).
+# Solange es dabei kurz nicht bereit ist, bleiben die letzten Werte stehen;
+# erst wenn es laenger nicht wiederkommt, gilt das als Fehler.
+BRIDGE_GRACE = timedelta(minutes=2)
+BRIDGE_RETRY_SECONDS = 5
 
 
 class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -41,6 +47,9 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._watched: list[str] = []
         self._unsub_states: CALLBACK_TYPE | None = None
         self._unsub_time: CALLBACK_TYPE | None = None
+        self._unsub_retry: CALLBACK_TYPE | None = None
+        # Seit wann BSFAI nicht bereit ist, waehrend die letzten Werte stehen bleiben
+        self._not_ready_since: datetime | None = None
         # Fuer "Diagnose herunterladen": die letzten Fehler/Hinweise und der
         # Stand des letzten Abrufs - auch wenn die Einrichtung scheitert.
         self.events: deque[dict[str, str]] = deque(maxlen=30)
@@ -80,11 +89,25 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.hass.async_create_task(self.async_request_refresh())
 
     @callback
+    def _retry_soon(self) -> None:
+        """Kurz danach noch einmal versuchen - falls BSFAI nach dem Neuladen
+        keine Zustandsaenderung meldet, auf die wir hoeren."""
+        if self._unsub_retry is not None:
+            return
+
+        @callback
+        def _retry(_now: Any) -> None:
+            self._unsub_retry = None
+            self._changed(None)
+
+        self._unsub_retry = async_call_later(self.hass, BRIDGE_RETRY_SECONDS, _retry)
+
+    @callback
     def detach(self) -> None:
-        for unsub in (self._unsub_states, self._unsub_time):
+        for unsub in (self._unsub_states, self._unsub_time, self._unsub_retry):
             if unsub is not None:
                 unsub()
-        self._unsub_states = self._unsub_time = None
+        self._unsub_states = self._unsub_time = self._unsub_retry = None
         self._watched = []
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -105,9 +128,10 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             reading = bsfai.read(self.hass, self.bsfai_entry_id, self.config, now)
         except bsfai.BsfaiNotRunning as err:
-            raise UpdateFailed(str(err)) from err
+            return self._bridge(err, now)
         except bsfai.BsfaiIncompatible as err:
             raise UpdateFailed(f"Battery SmartFlow AI nicht kompatibel: {err}") from err
+        self._not_ready_since = None
 
         raw = split_slots(reading.points, fill=False)
         slots = fill_gaps(raw)
@@ -132,8 +156,25 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "ladder": result,
             "entities": reading.entities,
             "bsfai_version": self.bsfai_version,
+            "bsfai_entry_id": self.bsfai_entry_id,
             "selftest": check,
         }
+
+    def _bridge(self, err: bsfai.BsfaiNotRunning, now: datetime) -> dict[str, Any]:
+        """BSFAI ist gerade nicht bereit, meist weil es sich nach einer
+        Regler-Aenderung neu laedt: die letzten Werte stehen lassen, statt die
+        Ampel auf "nicht verfuegbar" zu schalten. Ohne letzte Werte oder nach
+        Ablauf der Frist ist es ein echter Fehler."""
+        if self.data is None or not self.last_update_success:
+            raise UpdateFailed(str(err)) from err
+        if self._not_ready_since is None:
+            self._not_ready_since = now
+            self.note(logging.DEBUG, f"{err} - letzte Werte bleiben stehen (BSFAI laedt vermutlich neu)")
+        elif now - self._not_ready_since > BRIDGE_GRACE:
+            self._not_ready_since = None
+            raise UpdateFailed(f"{err} (seit mehr als {int(BRIDGE_GRACE.total_seconds() // 60)} Minuten)") from err
+        self._retry_soon()
+        return self.data
 
     def _remember(self, reading: Any, raw: list, slots: list, result: dict, check: dict, now: Any) -> None:
         """Stand des Abrufs fuer die Diagnose; Hinweise und Selbsttest-Wechsel
