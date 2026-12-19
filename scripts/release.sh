@@ -33,7 +33,10 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 # autocrlf aus: Dateien genau wie im Repository (LF), auch unter Windows
 git -c core.autocrlf=false archive --format=zip -o "$TMP/$ZIP" "HEAD:custom_components/$DOMAIN"
-unzip -l "$TMP/$ZIP" | grep -q ' manifest.json$' || fail "ZIP ohne manifest.json"
+# erst in eine Variable: mit pipefail wuerde "unzip | grep -q" sonst faelschlich
+# scheitern, weil grep nach dem ersten Treffer aufhoert und unzip abbricht
+LISTING=$(unzip -l "$TMP/$ZIP")
+grep -q ' manifest.json$' <<<"$LISTING" || fail "ZIP ohne manifest.json"
 SHA=$(git rev-parse HEAD)
 
 if [ "${DRY_RUN:-}" = 1 ]; then
@@ -42,7 +45,8 @@ if [ "${DRY_RUN:-}" = 1 ]; then
 fi
 
 gh release create "$TAG" "$TMP/$ZIP" --draft --target "$SHA" --title "$TITLE" --notes-file "$NOTES"
-gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$ZIP" \
+ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+grep -qx "$ZIP" <<<"$ASSETS" \
   || fail "ZIP fehlt am Entwurf - NICHT veroeffentlicht, Entwurf bitte pruefen"
 gh release edit "$TAG" --draft=false
 echo "Veroeffentlicht: $TAG mit $ZIP"

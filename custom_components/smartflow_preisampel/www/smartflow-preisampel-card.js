@@ -11,9 +11,14 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.1.3";
+const PA_VERSION = "2.1.4";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
+// Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
+// Bringen beim Optimieren mehrere Einstellungen gleich viel, nimmt die Karte die
+// Einstellung, die am naechsten an diesen gemaessigten Werten liegt.
+const PA_DEFAULT_DISCOUNT = 15;
+const PA_DEFAULT_MARKUP = 35;
 const PA_TAG = "smartflow-preisampel-card";
 
 const PA_TEXT = {
@@ -38,13 +43,18 @@ const PA_TEXT = {
     unavailable: "Keine Daten: Battery SmartFlow AI läuft nicht oder ist nicht kompatibel (siehe HA-Protokoll).",
     mismatch: "Achtung: Diese BSFAI-Version rechnet die Schwellen anders als die Ampel. Die Farben können abweichen.",
     no_prices: "BSFAI hat gerade keine Preisvorschau.",
-    margin_now: "Ersparnis",
+    margin_now: "Entladen bringt",
+    margin_now_title: "Preis jetzt minus Kosten einer kWh aus dem Akku (Ø Ladepreis ÷ Wirkungsgrad). Negativ heißt: Netzstrom ist gerade billiger als Akku-Strom, Entladen würde je kWh so viel kosten.",
     estimate: (end) => `Bis ${end} über der Entladeschwelle`,
     estimate_sim: "mit den Schieberwerten",
     optimize: "Optimieren",
     optimize_title: "Stellt Peakpreis-Aufschlag und Talpreis-Abschlag so ein, dass die geschätzte Ersparnis bis zum Ende der Preisvorschau am größten ist. Nur in der Simulation – BSFAI ändert sich erst mit „In BSFAI übernehmen“.",
     optimize_result: (end, before, after) => `Optimiert auf die Preise bis ${end}: geschätzte Ersparnis ${before} → ${after}. Wirkt erst nach „In BSFAI übernehmen“.`,
     optimize_same: (end) => `Für die Preise bis ${end} sind die Werte schon optimal.`,
+    optimize_flat: (end, money, d, m) => `Bis ${end} bringt keine Einstellung mehr als ${money}. Schieber auf gemäßigte Werte gestellt (Abschlag ${d} %, Aufschlag ${m} %, nah am BSFAI-Standard).`,
+    optimize_apply: "Wirkt erst nach „In BSFAI übernehmen“.",
+    optimize_no_gain: (end, cost, max) => `Entladen lohnt sich bis ${end} kaum: Akku-Strom kostet ${cost}, der höchste Preis ist ${max}.`,
+    optimize_tomorrow: "Die Preise für morgen sind noch nicht da – später noch einmal optimieren.",
     optimize_missing: (list) => `Zum Optimieren fehlt noch von BSFAI: ${list}.`,
     missing: { price: "aktueller Preis", avg: "Ø Ladepreis", capacity_kwh: "Akkugröße", soc: "Ladestand", soc_min: "min. Ladestand", soc_max: "max. Ladestand",
       max_charge_w: "Ladeleistung", max_discharge_w: "Entladeleistung", base_load_w: "Grundlast" },
@@ -80,13 +90,18 @@ const PA_TEXT = {
     unavailable: "No data: Battery SmartFlow AI is not running or not compatible (see the HA log).",
     mismatch: "Warning: this BSFAI version calculates its thresholds differently. Colours may be off.",
     no_prices: "BSFAI has no price forecast right now.",
-    margin_now: "Saving",
+    margin_now: "Discharging gains",
+    margin_now_title: "Current price minus the cost of one kWh from the battery (avg. charge price ÷ efficiency). Negative means grid power is cheaper than battery power right now; discharging would cost this much per kWh.",
     estimate: (end) => `Until ${end} above the discharge threshold`,
     estimate_sim: "with the slider values",
     optimize: "Optimise",
     optimize_title: "Sets peak markup and valley discount so that the estimated saving until the end of the price forecast is highest. Simulation only – BSFAI only changes when you press “Apply to BSFAI”.",
     optimize_result: (end, before, after) => `Optimised for the prices until ${end}: estimated saving ${before} → ${after}. Takes effect only after “Apply to BSFAI”.`,
     optimize_same: (end) => `For the prices until ${end} the values are already optimal.`,
+    optimize_flat: (end, money, d, m) => `Until ${end} no setting saves more than ${money}. Sliders set to moderate values (discount ${d} %, markup ${m} %, close to the BSFAI default).`,
+    optimize_apply: "Takes effect only after “Apply to BSFAI”.",
+    optimize_no_gain: (end, cost, max) => `Discharging hardly pays until ${end}: battery energy costs ${cost}, the highest price is ${max}.`,
+    optimize_tomorrow: "Tomorrow's prices are not available yet – optimise again later.",
     optimize_missing: (list) => `Optimising still needs from BSFAI: ${list}.`,
     missing: { price: "current price", avg: "average charge price", capacity_kwh: "battery capacity", soc: "state of charge", soc_min: "min. state of charge", soc_max: "max. state of charge",
       max_charge_w: "charge power", max_discharge_w: "discharge power", base_load_w: "base load" },
@@ -413,7 +428,9 @@ class SmartflowPreisampelCard extends HTMLElement {
         .sim button:disabled { opacity:.35; cursor:default; }
         .estimate { margin:4px 0 8px; color:${T.ax2}; }
         .estimate .big { font-weight:600; color:${T.lbl}; font-variant-numeric:tabular-nums; }
-        .estimate .note { font-size:12px; margin-top:2px; }
+        .estimate .note { font-size:12px; margin-top:2px; padding:2px 6px; margin-left:-6px; border-radius:6px; }
+        .estimate .note.flash { animation: pa-flash 1.6s ease-out; }
+        @keyframes pa-flash { 0%, 35% { background:${T.accent}55; color:${T.lbl}; } 100% { background:transparent; } }
       </style>
       <ha-card>
         <div class="head"><b${T.glass ? ' class="glass"' : ""}></b><div class="nowtxt"></div><div class="nav"><button class="simbtn" hidden>${t.simulation} ▾</button></div><div class="legend"></div></div>
@@ -505,7 +522,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       const m = V.p[V.nowIndex] - V.costOut;
       const val = document.createElement("span"); val.className = "lv"; val.style.color = m >= 0 ? T.cls.l : T.cls.p;
       val.textContent = this._fmtSigned(m, V.unit);
-      const keep = document.createElement("span"); keep.className = "keep"; keep.append(`${t.margin_now} `, val);
+      const keep = document.createElement("span"); keep.className = "keep"; keep.title = t.margin_now_title; keep.append(`${t.margin_now} `, val);
       parts.push(" · ", keep);
     }
     if (V.sim) parts.push(` · ${t.simulation}`);
@@ -1068,7 +1085,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       const m = V.p[i] - V.costOut, pct = (x) => `${Math.round(x * 100)} %`;
       h += `<div class="s"></div>` + row(t.cost, this._fmtP(V.costOut, V.unit));
       h += `<div class="n">${V.eff ? t.cost_eff(this._fmtP(V.avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(V.avg, V.unit))}</div>`;
-      h += `<div class="r hl"><i>${t.margin_now}</i><b style="color:${m >= 0 ? T.cls.l : T.cls.p}">${this._fmtSigned(m, V.unit)}</b></div>`;
+      h += `<div class="r hl"><i title="${t.margin_now_title}">${t.margin_now}</i><b style="color:${m >= 0 ? T.cls.l : T.cls.p}">${this._fmtSigned(m, V.unit)}</b></div>`;
     }
     const act = this._cfg.show_history ? this._act : null;
     if (act && i <= V.nowIndex) {
@@ -1243,7 +1260,12 @@ class SmartflowPreisampelCard extends HTMLElement {
     const box = this.shadowRoot.querySelector(".estimate");
     if (!box) return;
     const L = this._state()?.attributes?.ladder;
-    if (!L || V.costOut === null || V.nowIndex < 0) { box.innerHTML = ""; return; }
+    // Hinweis vom Optimieren-Knopf; leuchtet direkt nach dem Klick kurz auf,
+    // damit man sieht, dass der Klick angekommen ist
+    const note = this._optNote ? `<div class="note${Date.now() - (this._optAt || 0) < 400 ? " flash" : ""}">${this._optNote}</div>` : "";
+    // Ohne Ø Ladepreis bzw. aktuellen Preis gibt es keine Ersparnis - der Hinweis,
+    // was zum Optimieren fehlt, muss trotzdem sichtbar bleiben
+    if (!L || V.costOut === null || V.nowIndex < 0) { box.innerHTML = note; return; }
     const t = this._t();
     const end = this._endLabel(V);
     const h = (x) => `${this._num(x, 1)} h`;
@@ -1256,8 +1278,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     const total = (p, valley, effective, margin) => (B ? this._estimate(p, valley, effective, margin, V, B, laterMax) : null);
     let html = `${t.estimate(end)}: ${part(this._perKwh(L.p, L.effective, V), total(L.p, L.valley, L.effective, L.margin_pct))}`;
     if (V.sim) html += ` → ${t.estimate_sim}: ${part(this._perKwh(V.p, V.effective, V), total(V.p, V.valley, V.effective, this._sim.margin))}`;
-    if (this._optNote) html += `<div class="note">${this._optNote}</div>`;
-    box.innerHTML = html;
+    box.innerHTML = html + note;
   }
 
   _endLabel(V) {
@@ -1303,7 +1324,7 @@ class SmartflowPreisampelCard extends HTMLElement {
 
   _optimize() {
     const t = this._t(), L = this._state()?.attributes?.ladder, V = this._view(), B = this._battery();
-    if (!L || !V || !B || V.costOut === null || V.nowIndex < 0) { this._optNote = t.optimize_missing(this._missing(L, V)); this._update(); return; }
+    if (!L || !V || !B || V.costOut === null || V.nowIndex < 0) { this._optNote = t.optimize_missing(this._missing(L, V)); this._optAt = Date.now(); this._update(); return; }
     const laterMax = this._laterMax(L.p);
     const range = (key) => {
       const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`);
@@ -1322,15 +1343,39 @@ class SmartflowPreisampelCard extends HTMLElement {
     };
     const cur = { discount: this._sim.discount, markup: this._sim.markup };
     const before = score(cur.discount, cur.markup);
-    let best = { ...cur, save: before, dist: 0 };
+    // Erst alle Kombinationen rechnen, dann aus allen, die (bis auf einen halben
+    // Cent) die hoechste Ersparnis bringen, die gemaessigtste nehmen: die naechste
+    // am BSFAI-Standard. So bleiben bei Gleichstand keine Extremwerte stehen.
+    const all = [];
+    let top = before;
     for (const discount of range("discount")) for (const markup of range("markup")) {
-      const save = score(discount, markup), dist = Math.abs(discount - cur.discount) + Math.abs(markup - cur.markup);
-      if (save > best.save + 0.005 || (Math.abs(save - best.save) <= 0.005 && dist < best.dist)) best = { discount, markup, save, dist };
+      const save = score(discount, markup);
+      all.push({ discount, markup, save });
+      if (save > top) top = save;
     }
+    const tie = 0.005;
+    const dist = (c) => Math.abs(c.discount - PA_DEFAULT_DISCOUNT) + Math.abs(c.markup - PA_DEFAULT_MARKUP);
+    let best = null;
+    for (const c of all) if (c.save >= top - tie && (!best || dist(c) < dist(best))) best = c;
+    if (!best || before >= top - tie && dist(cur) <= dist(best)) best = { ...cur, save: before };
     const end = this._endLabel(V);
-    if (best.discount === cur.discount && best.markup === cur.markup) this._optNote = t.optimize_same(end);
+    const improved = best.save > before + tie;
+    const changed = best.discount !== cur.discount || best.markup !== cur.markup;
+    // Warum sich nichts (oder kaum etwas) holen laesst - sonst wirkt der Knopf tot
+    const why = [];
+    if (!improved) {
+      const rest = L.p.slice(Math.max(0, V.nowIndex));
+      const max = Math.max(...rest);
+      if (top <= tie && max - V.costOut < 0.01) why.push(t.optimize_no_gain(end, this._fmtP(V.costOut, V.unit), this._fmtP(max, V.unit)));
+      const midnight = new Date(Date.now()); midnight.setHours(24, 0, 0, 0);
+      if (V.t0 + V.n * V.step <= midnight.getTime() + 60000) why.push(t.optimize_tomorrow);
+    }
+    this._optAt = Date.now();
+    if (!changed) this._optNote = [t.optimize_same(end), ...why].join(" ");
     else {
-      this._optNote = t.optimize_result(end, this._money(before, L.currency), this._money(best.save, L.currency));
+      this._optNote = improved
+        ? t.optimize_result(end, this._money(before, L.currency), this._money(best.save, L.currency))
+        : [t.optimize_flat(end, this._money(top, L.currency), best.discount, best.markup), ...why, t.optimize_apply].join(" ");
       for (const key of ["discount", "markup"]) {
         this._sim[key] = best[key];
         const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`);
