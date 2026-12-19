@@ -66,6 +66,7 @@ Dann nimmt die Preisampel die Sensoren, die BSFAI für das Gerät anlegt.
 - **Schwellen** als Linien: Ladeschwelle (Tal), Entladeschwelle, Peak-Schwelle sowie die festen Sehr-billig- und Sehr-teuer-Schwellen.
   Ein Tipp auf einen Eintrag der Legende blendet ihn ein oder aus
 - **Verlauf**: eine Leiste unter dem Diagramm zeigt, was BSFAI tatsächlich getan hat (lädt · entlädt · bereit)
+- **Zurückblättern**: mit ‹ › oben siehst du frühere Tage – Preise und die Schwellen, die BSFAI damals hatte, dazu Akku, Netzbezug und PV. So weit, wie Home Assistant den Verlauf aufhebt (normalerweise 10 Tage). Der Simulator gilt nur für heute.
 - **Ladestand, Netzbezug und PV** (siehe [Neu in 2.0](#neu-in-20))
 - **Simulator** mit fünf Schiebern: Talpreis-Abschlag, Peakpreis-Aufschlag, Gewinnmarge, Sehr-billig- und Sehr-teuer-Schwelle.
   Hat die BSFAI-Version keine Sehr-teuer-Schwelle, entfallen Stufe „sehr teuer“, ihre Linie und ihr Schieber; der Rest arbeitet unverändert.

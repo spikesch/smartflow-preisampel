@@ -36,6 +36,7 @@ from .const import (
     DEFAULT_PEAK_FACTOR,
     DEFAULT_PROFIT_MARGIN_PCT,
     DEFAULT_VALLEY_FACTOR,
+    HISTORY_SENSOR_KEYS,
     MEASUREMENT_KEYS,
     NATIVE_SENSOR_KEYS,
     OPTIONAL_REGULATOR_KEYS,
@@ -98,7 +99,7 @@ def regulator_entities(registry: er.EntityRegistry, entry_id: str) -> dict[str, 
     found: dict[str, str | None] = {}
     for key in (*REGULATOR_KEYS, *BATTERY_NUMBERS.values(), "battery_packs"):
         found[key] = registry.async_get_entity_id("number", BSFAI_DOMAIN, f"{entry_id}_{key}")
-    for key in (*STATUS_SENSOR_KEYS, *VALUE_SENSOR_KEYS):
+    for key in (*STATUS_SENSOR_KEYS, *VALUE_SENSOR_KEYS, *HISTORY_SENSOR_KEYS):
         found[key] = registry.async_get_entity_id("sensor", BSFAI_DOMAIN, f"{BSFAI_DOMAIN}_{entry_id}_{key}")
     return found
 

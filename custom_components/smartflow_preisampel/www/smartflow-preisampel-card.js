@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.1.4";
+const PA_VERSION = "2.2.0";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 // Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
@@ -43,6 +43,9 @@ const PA_TEXT = {
     unavailable: "Keine Daten: Battery SmartFlow AI läuft nicht oder ist nicht kompatibel (siehe HA-Protokoll).",
     mismatch: "Achtung: Diese BSFAI-Version rechnet die Schwellen anders als die Ampel. Die Farben können abweichen.",
     no_prices: "BSFAI hat gerade keine Preisvorschau.",
+    day_back: "Einen Tag zurück", day_fwd: "Einen Tag vor", to_now: "Zurück zu jetzt", today: "heute", yesterday: "gestern",
+    past_none: "Für diesen Tag ist kein Preisverlauf gespeichert. Home Assistant behält den Verlauf normalerweise 10 Tage.",
+    past_old: "Für frühere Tage braucht die Preisampel den BSFAI-Sensor „Aktuell Bezugspreis“. Er wurde nicht gefunden – ist er in BSFAI deaktiviert?",
     margin_now: "Entladen bringt",
     margin_now_title: "Preis jetzt minus Kosten einer kWh aus dem Akku (Ø Ladepreis ÷ Wirkungsgrad). Negativ heißt: Netzstrom ist gerade billiger als Akku-Strom, Entladen würde je kWh so viel kosten.",
     estimate: (end) => `Bis ${end} über der Entladeschwelle`,
@@ -90,6 +93,9 @@ const PA_TEXT = {
     unavailable: "No data: Battery SmartFlow AI is not running or not compatible (see the HA log).",
     mismatch: "Warning: this BSFAI version calculates its thresholds differently. Colours may be off.",
     no_prices: "BSFAI has no price forecast right now.",
+    day_back: "One day back", day_fwd: "One day forward", to_now: "Back to now", today: "today", yesterday: "yesterday",
+    past_none: "No price history is stored for this day. Home Assistant usually keeps history for 10 days.",
+    past_old: "Earlier days need the BSFAI sensor for the current grid price. It was not found – is it disabled in BSFAI?",
     margin_now: "Discharging gains",
     margin_now_title: "Current price minus the cost of one kWh from the battery (avg. charge price ÷ efficiency). Negative means grid power is cheaper than battery power right now; discharging would cost this much per kWh.",
     estimate: (end) => `Until ${end} above the discharge threshold`,
@@ -288,6 +294,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     this._T = PA_THEMES[this._cfg.theme] || PA_THEMES.wattrio;
     this._built = false;
     this._src = null; this._x = null; this._act = null; this._sim = null;
+    this._off = 0; this._hist = null;
     this._hidden = new Set(this._cfg.hidden || ["peak", "very_cheap", "very_expensive"]);
     this._simOpen = this._cfg.simulator_open !== false;
     if (this._hass) this._init();
@@ -308,7 +315,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (!this._ro) this._ro = new ResizeObserver(() => { clearTimeout(this._rt); this._rt = setTimeout(() => this._update(), 80); });
     if (this._chartEl) this._ro.observe(this._chartEl);
     clearInterval(this._timer);
-    this._timer = setInterval(() => this._loadExtra(), (this._cfg?.refresh_minutes || 5) * 60000);
+    this._timer = setInterval(() => { if (!this._off) this._loadExtra(); }, (this._cfg?.refresh_minutes || 5) * 60000);
     if (this._built && this._hass) this._loadExtra();
     if (!this._outside) this._outside = (ev) => { if (this._svg && this._hideTip && !ev.composedPath().includes(this._svg)) this._hideTip(); };
     window.addEventListener("click", this._outside, true);
@@ -354,7 +361,11 @@ class SmartflowPreisampelCard extends HTMLElement {
         .head { display:flex; justify-content:space-between; align-items:center; gap:6px 12px; margin:0 4px 6px; flex-wrap:wrap; }
         .nav { display:inline-flex; align-items:center; gap:4px; margin-right:auto; }
         .nav button { background:transparent; border:1px solid ${T.grid}; color:${T.ax2}; border-radius:6px; font:inherit; font-size:12px; line-height:1; padding:4px 8px; cursor:pointer; }
-        .nav button:hover, .nav button.on { color:${T.lbl}; border-color:${T.ax}; }
+        .nav button:hover:not(:disabled), .nav button.on { color:${T.lbl}; border-color:${T.ax}; }
+        .nav button:disabled { opacity:.35; cursor:default; }
+        .nav .when { min-width:52px; }
+        .nav .when:disabled { opacity:1; }
+        .nav .next { margin-right:6px; }
         .head b { font-weight:500; font-size:16px; }
         .head b.glass { font-weight:700; font-size:clamp(15px, 2.06cqw, 30px); letter-spacing:.08em; line-height:1.15; opacity:.5;
           background:linear-gradient(180deg, rgba(255,255,255,.95) 0%, rgba(216,239,255,.55) 45%, rgba(168,212,255,.3) 55%, rgba(207,234,255,.6) 100%);
@@ -433,7 +444,7 @@ class SmartflowPreisampelCard extends HTMLElement {
         @keyframes pa-flash { 0%, 35% { background:${T.accent}55; color:${T.lbl}; } 100% { background:transparent; } }
       </style>
       <ha-card>
-        <div class="head"><b${T.glass ? ' class="glass"' : ""}></b><div class="nowtxt"></div><div class="nav"><button class="simbtn" hidden>${t.simulation} ▾</button></div><div class="legend"></div></div>
+        <div class="head"><b${T.glass ? ' class="glass"' : ""}></b><div class="nowtxt"></div><div class="nav"><button class="ar prev" title="${t.day_back}">‹</button><button class="when" title="${t.to_now}"></button><button class="ar next" title="${t.day_fwd}">›</button><button class="simbtn" hidden>${t.simulation} ▾</button></div><div class="legend"></div></div>
         <div class="msg"></div>
         <div class="chart"><div class="ax" style="padding:40px 12px;text-align:center;color:${T.ax2}">${t.loading}</div></div>
         <div class="sim" hidden>
@@ -453,6 +464,117 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (this._ro) this._ro.observe(this._chartEl);
     this._seen = {};
     this._built = true;
+    const nav = this.shadowRoot.querySelector(".nav");
+    nav.querySelector(".prev").onclick = () => this._page(-1);
+    nav.querySelector(".next").onclick = () => this._page(1);
+    nav.querySelector(".when").onclick = () => this._page(0);
+    this._updateNav();
+  }
+
+  // ---------- Blättern: tageweise zurück (wie im Wattrio Energy Graph), 0 = jetzt ----------
+  _page(d) {
+    const off = d === 0 ? 0 : Math.min(0, (this._off || 0) + d);
+    if (off === (this._off || 0)) return;
+    this._off = off;
+    this._hist = null; this._x = null; this._act = null; this._act2 = null;
+    if (this._hideTip) this._hideTip();
+    this._closeHour();
+    this._updateNav();
+    if (off) this._loadDay();
+    this._loadExtra();
+    this._update();
+  }
+
+  _updateNav() {
+    const nav = this.shadowRoot && this.shadowRoot.querySelector(".nav");
+    if (!nav) return;
+    const t = this._t(), off = this._off || 0;
+    nav.querySelector(".when").textContent = off === 0 ? t.today : off === -1 ? t.yesterday
+      : new Date(this._day(off).t0 * 1000).toLocaleDateString(this._loc(), { weekday: "short", day: "2-digit", month: "2-digit", timeZone: this._tz() });
+    nav.querySelector(".next").disabled = off === 0;
+    nav.querySelector(".when").disabled = off === 0;
+    // Ohne Verlauf an diesem Tag gibt es davor erst recht keinen
+    nav.querySelector(".prev").disabled = !!(off && this._hist && this._hist.off === off && !this._hist.has);
+    // Simulator und Optimieren gelten nur für jetzt
+    if (this._sim) {
+      this.shadowRoot.querySelector(".simbtn").hidden = !!off;
+      this.shadowRoot.querySelector(".sim").hidden = !!off || !this._simOpen;
+    }
+  }
+
+  // Kalendertag off Tage vor heute, 0–24 Uhr in der Zeitzone von HA (Sommerzeit-Tage haben 23 oder 25 Stunden)
+  _day(off) {
+    const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: this._tz(), hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+    const wall = (t) => { const p = fmt.formatToParts(new Date(t * 1000)).reduce((o, x) => ((o[x.type] = x.value), o), {}); return (+p.hour) * 3600 + (+p.minute) * 60 + (+p.second); };
+    const midnight = (t) => {
+      let m = t - wall(t);
+      const w = wall(m); // an Umstelltagen liegt m eine Stunde daneben
+      if (w) m -= w > 43200 ? w - 86400 : w;
+      return m;
+    };
+    const t0 = midnight(midnight(Math.floor(Date.now() / 1000)) + off * 86400 + 12 * 3600);
+    return { t0, t1: midnight(t0 + 36 * 3600) };
+  }
+
+  // Preise und Schwellen eines vergangenen Tags aus dem Verlauf – so, wie BSFAI sie damals hatte
+  async _loadDay() {
+    const off = this._off, st = this._state(), hass = this._hass;
+    if (!off || !st || !hass) return;
+    const ents = st.attributes.entities || {}, L = st.attributes.ladder || {};
+    const { t0, t1 } = this._day(off), step = 900, n = Math.round((t1 - t0) / step);
+    const ids = { p: ents.price_now, valley: ents.current_valley_threshold, peak: ents.current_peak_threshold,
+      effective: ents.effective_discharge_threshold, very_cheap: ents.very_cheap_price, very_expensive: ents.very_expensive_threshold };
+    const H = { off, t0, step, n, has: false, missing: !ids.p };
+    if (ids.p) {
+      try {
+        const hi = await hass.callWS({ type: "history/history_during_period", start_time: new Date(t0 * 1000).toISOString(), end_time: new Date(t1 * 1000).toISOString(),
+          entity_ids: [...new Set(Object.values(ids).filter(Boolean))], minimal_response: true, no_attributes: true, significant_changes_only: false });
+        // in Währung/kWh wie die Leiter – falls ein Sensor in ct/kWh zählt
+        const series = (id) => {
+          if (!id) return [];
+          const u = String(hass.states[id]?.attributes?.unit_of_measurement || ""), f = /^(ct|rp|p\/|¢)/i.test(u) ? 0.01 : 1;
+          return ((hi && hi[id]) || []).map((e) => [e.lu != null ? e.lu : Date.parse(e.last_updated) / 1000, parseFloat(e.s != null ? e.s : e.state) * f]);
+        };
+        // Wert zur Mitte jeder Viertelstunde; „nicht verfügbar“ zählt nicht, dann gilt der Wert davor
+        const perSlot = (id) => {
+          const pts = series(id), out = new Array(n).fill(null);
+          let j = 0, cur = null;
+          for (let i = 0; i < n; i++) {
+            const mid = t0 + i * step + step / 2;
+            while (j < pts.length && pts[j][0] <= mid) { if (isFinite(pts[j][1])) cur = pts[j][1]; j++; }
+            out[i] = cur;
+          }
+          return out;
+        };
+        const p = perSlot(ids.p);
+        if (p.some((v) => v != null)) {
+          const last = (id) => { const a = series(id).filter((x) => isFinite(x[1])); return a.length ? a[a.length - 1][1] : 0; };
+          const vc = last(ids.very_cheap), vx = last(ids.very_expensive);
+          // Lücken in den Schwellen mit dem Nachbarwert füllen; fehlen sie ganz, mit den heutigen Reglern nachrechnen
+          const fill = (a) => { let c = a.find((v) => v != null) ?? null; return a.map((v) => (v != null ? (c = v) : c)); };
+          let valley = fill(perSlot(ids.valley)), peak = fill(perSlot(ids.peak)), effective = fill(perSlot(ids.effective));
+          if ([valley, peak, effective].some((a) => a[0] == null)) {
+            const known = p.filter((v) => v != null);
+            const calc = paLadder(known, { valley_factor: L.valley_factor ?? 0.85, peak_factor: L.peak_factor ?? 1.35, margin_pct: L.margin_pct ?? 0,
+              very_cheap: vc, very_expensive: vx, expensive_threshold: L.expensive_threshold, avg_charge_price: L.avg_charge_price, feed_in: L.feed_in });
+            const pad = (a) => new Array(n - a.length).fill(null).concat(a);
+            if (valley[0] == null) valley = pad(calc.valley);
+            if (peak[0] == null) peak = pad(calc.peak);
+            if (effective[0] == null) effective = pad(calc.effective);
+          }
+          // Viertelstunden ohne Preis (vor dem ersten Wert im Verlauf) bleiben leer
+          const gap = (a) => a.map((v, i) => (p[i] == null ? null : v));
+          valley = gap(valley); peak = gap(peak); effective = gap(effective);
+          const cls = p.map((pr, i) => (pr == null ? "-" : vc > 0 && pr <= vc ? "b" : pr <= valley[i] ? "l" : vx > 0 && pr >= vx ? "x"
+            : pr >= peak[i] ? "p" : pr >= effective[i] ? "h" : "m")).join("");
+          Object.assign(H, { has: true, p, valley, peak, effective, cls, very_cheap: vc, very_expensive: vx });
+        }
+      } catch (e) { console.warn("smartflow-preisampel: Verlauf", e); }
+    }
+    if (this._off !== off) return;
+    this._hist = H;
+    this._updateNav();
+    this._update();
   }
 
   _message(text, kind) {
@@ -471,6 +593,13 @@ class SmartflowPreisampelCard extends HTMLElement {
 
   /* Die sichtbare Leiter: echt oder simuliert */
   _view() {
+    if (this._off) {
+      const H = this._hist;
+      if (!H || !H.has) return null;
+      const cur = this._state()?.attributes?.ladder?.currency || this._hass.config?.currency;
+      return { p: H.p, valley: H.valley, peak: H.peak, effective: H.effective, cls: H.cls, very_cheap: H.very_cheap, very_expensive: H.very_expensive, sim: false,
+        n: H.n, t0: H.t0 * 1000, step: H.step * 1000, unit: this._unit(cur), nowIndex: H.n - 1, currency: cur, avg: null, eff: null, costOut: null, past: true };
+    }
     const L = this._state()?.attributes?.ladder;
     if (!L || !L.n) return null;
     const unit = this._unit(L.currency);
@@ -498,6 +627,20 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (!st) { this._message(`${t.no_entity}: ${this._cfg.entity}`, "warn"); return; }
     if (st.state === "unavailable" || !st.attributes?.ladder) { this._message(t.unavailable, "warn"); return; }
     const V = this._view();
+    if (this._off) {
+      // Vergangener Tag: nur Grafik; solange er lädt, bleibt das alte Bild blass stehen
+      const H = this._hist;
+      this._chartEl.classList.toggle("wait", !H);
+      if (!H) return;
+      this._message(V ? "" : H.missing ? t.past_old : t.past_none, "info");
+      if (!V) { this.shadowRoot.querySelector(".nowtxt").textContent = ""; this._chartEl.innerHTML = ""; this._svg = null; return; }
+      this._V = V;
+      this._nowText(V);
+      this._renderLegend(V);
+      this._draw(V);
+      return;
+    }
+    this._chartEl.classList.remove("wait");
     if (!V) { this._message(t.no_prices, "info"); return; }
     if (this._applyError && !this._applying) this._message(this._applyError, "warn");
     else if (!this._applied && !this._applying) this._message((st.attributes.selftest || {}).status === "mismatch" ? t.mismatch : "", "warn");
@@ -513,7 +656,7 @@ class SmartflowPreisampelCard extends HTMLElement {
   _nowText(V) {
     const t = this._t(), T = this._T, box = this.shadowRoot.querySelector(".nowtxt");
     box.textContent = "";
-    if (V.nowIndex < 0) return;
+    if (V.nowIndex < 0 || V.past) return;
     const k = V.cls[V.nowIndex];
     const lv = document.createElement("span"); lv.className = "lv"; lv.style.color = T.cls[k];
     lv.textContent = `${t.classes[k]} · ${this._fmtP(V.p[V.nowIndex], V.unit)}`;
@@ -620,12 +763,15 @@ class SmartflowPreisampelCard extends HTMLElement {
 
   async _loadExtra() {
     if (this._loadingX || !this._hass || !this._built) return;
-    const st = this._state(), L = st?.attributes?.ladder;
-    if (!L || !L.n) return;
+    const st = this._state(), L = st?.attributes?.ladder, off = this._off || 0;
+    if (!st || (!off && (!L || !L.n))) return;
     this._loadingX = true;
     try {
       const hass = this._hass, ents = st.attributes.entities || {};
-      const t0 = Date.parse(L.start) / 1000, now = Date.now() / 1000, step = (L.step_min || 15) * 60;
+      // jetzt: Zeitraum der Leiter; zurückgeblättert: der ganze Tag, „jetzt“ ist dann sein Ende
+      const D = off ? this._day(off) : null, step = off ? 900 : (L.step_min || 15) * 60;
+      const t0 = off ? D.t0 : Date.parse(L.start) / 1000, now = off ? Math.min(Date.now() / 1000, D.t1) : Date.now() / 1000;
+      const n = off ? Math.round((D.t1 - D.t0) / step) : L.n;
       const iso = (s) => new Date(s * 1000).toISOString();
       const rng = { start_time: iso(t0), end_time: iso(now) };
       // BSFAI findet ein direkt angebundenes Gerät erst nach dem Start – kommen Sensoren dazu, Quellen neu bestimmen
@@ -681,7 +827,7 @@ class SmartflowPreisampelCard extends HTMLElement {
         };
         const at = (list, when) => { let f = null; for (const p of list) { if (p.t <= when) f = p; else break; } return f; };
         const states = [], reasons = [], socs = [];
-        for (let i = 0; i < L.n; i++) {
+        for (let i = 0; i < n; i++) {
           const mid = t0 + i * step + step / 2;
           if (mid > now) { states.push(null); reasons.push(""); socs.push(null); continue; }
           const s = at(status, mid); states.push(s ? (PA_AI_ACT[s.s] || "-") : "-");
@@ -694,12 +840,12 @@ class SmartflowPreisampelCard extends HTMLElement {
       this._act2 = null;
       if (b2ids.length) {
         const per = (id) => {
-          const out = new Array(L.n).fill(null), cnt = new Array(L.n).fill(0);
+          const out = new Array(n).fill(null), cnt = new Array(n).fill(0);
           if (!id) return out;
           const k = this._kw(id) * 1000;
           for (const q of (s2 && s2[id]) || []) {
             const st0 = toSec(q.start), i = Math.floor((st0 - t0) / step);
-            if (i < 0 || i >= L.n || q.mean == null) continue;
+            if (i < 0 || i >= n || q.mean == null) continue;
             out[i] = (out[i] || 0) + Math.max(0, q.mean) * k; cnt[i] += 1;
           }
           return out.map((v, i) => (cnt[i] ? v / cnt[i] : null));
@@ -712,6 +858,8 @@ class SmartflowPreisampelCard extends HTMLElement {
       console.warn("smartflow-preisampel:", e);
     }
     this._loadingX = false;
+    // Während des Ladens weitergeblättert: das Ergebnis gehört zum falschen Tag
+    if ((this._off || 0) !== off) { this._x = null; this._act = null; this._act2 = null; this._loadExtra(); return; }
     this._update();
   }
 
@@ -771,8 +919,8 @@ class SmartflowPreisampelCard extends HTMLElement {
     const slotT = (i) => t0 + i * step;
 
     // Preisachse über Preise und sichtbare Schwellen
-    const all = V.p.map((v) => v * f);
-    for (const k of ["valley", "effective", "peak"]) if (vis(k)) V[k].forEach((v) => all.push(v * f));
+    const all = V.p.filter((v) => v != null).map((v) => v * f);
+    for (const k of ["valley", "effective", "peak"]) if (vis(k)) V[k].forEach((v) => { if (v != null) all.push(v * f); });
     for (const k of ["very_cheap", "very_expensive"]) if (vis(k) && V[k] > 0) all.push(V[k] * f);
     const hi = Math.max(...all), lo = Math.min(0, ...all);
     const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
@@ -785,10 +933,11 @@ class SmartflowPreisampelCard extends HTMLElement {
     const sample = (id) => {
       const arr = (XD && XD.series[id]) || [], out = [];
       let i = 0, cur = null;
-      for (let s = t0; s <= now; s += 300) {
+      for (let s = t0; s <= Math.min(now, t1); s += 300) {
         while (i < arr.length && arr[i][0] <= s) { if (isFinite(arr[i][1])) cur = arr[i][1]; i++; }
         out.push({ t: s, v: cur });
       }
+      if (now > t1) return out; // vergangener Tag: kein Live-Wert
       const lv = id === "__pv" ? this._pvNow(src && src.pv) : this._stateNum(id);
       out.push({ t: now, v: lv != null ? lv : cur });
       return out;
@@ -844,9 +993,12 @@ class SmartflowPreisampelCard extends HTMLElement {
     // Preisfläche je Stufe (Viertelstunden gleicher Stufe zusammen)
     const base = Yp(Math.max(pMin / f, 0));
     const runs = [];
+    let gap = false; // Viertelstunden ohne Preis (zurückgeblättert, vor dem ersten Wert im Verlauf)
     for (let i = 0; i < V.n; i++) {
+      if (V.p[i] == null) { gap = true; continue; }
       const k = V.cls[i], r = runs[runs.length - 1];
-      if (r && T.cls[r.k] === T.cls[k]) r.b = i; else runs.push({ k, a: i, b: i });
+      if (r && !gap && T.cls[r.k] === T.cls[k]) r.b = i; else runs.push({ k, a: i, b: i });
+      gap = false;
     }
     if (T.glas) {
       // Glasboxen: alle gleich hoch. Bereiche unter einer Stunde gehen in einen Nachbarblock auf,
@@ -936,8 +1088,13 @@ class SmartflowPreisampelCard extends HTMLElement {
     // Schwellen als Stufenlinien
     for (const k of ["peak", "effective", "valley"]) {
       if (!vis(k)) continue;
-      let d = "";
-      for (let i = 0; i < V.n; i++) d += (i ? "L" : "M") + `${X(slotT(i)).toFixed(1)},${Yp(V[k][i]).toFixed(1)}L${X(slotT(i + 1)).toFixed(1)},${Yp(V[k][i]).toFixed(1)}`;
+      let d = "", pen = false;
+      for (let i = 0; i < V.n; i++) {
+        if (V[k][i] == null) { pen = false; continue; }
+        d += (pen ? "L" : "M") + `${X(slotT(i)).toFixed(1)},${Yp(V[k][i]).toFixed(1)}L${X(slotT(i + 1)).toFixed(1)},${Yp(V[k][i]).toFixed(1)}`;
+        pen = true;
+      }
+      if (!d) continue;
       this._el("path", { d, fill: "none", stroke: T.surf, "stroke-width": 3, "stroke-opacity": 0.55, "stroke-linejoin": "round" }, g);
       this._el("path", { d, fill: "none", stroke: T.line[k], "stroke-width": 1.4, "stroke-dasharray": "5 4", "stroke-linejoin": "round" }, g);
     }
@@ -1033,7 +1190,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     const barTop = y1 - (y1 - y0) * 0.3 - 24;
     const hasBars = src && src.grid && vis("grid");
     const barAt = (px) => { const s = t0 + (px - x0) / (x1 - x0) * (t1 - t0); return BZx.find((q) => q.v >= 0.1 && q.t + 3600 > t0 && s >= q.t && s < q.t + 3600); };
-    this._P = V.p.map((v, i) => ({ t: slotT(i), v, d: step }));
+    this._P = V.p.map((v, i) => ({ t: slotT(i), v, d: step })).filter((x) => x.v != null);
     svg.addEventListener("click", (e) => {
       const rc = svg.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
       if (px < x0 || px > x1 || py < y0 - 12 || py > y1 + stripH + 20) return;
@@ -1078,10 +1235,13 @@ class SmartflowPreisampelCard extends HTMLElement {
     const row = (label, value, sw, cls) => `<div class="r${cls ? " " + cls : ""}"><i>${sw || ""}${label}</i><b>${value}</b></div>`;
     const dash = (c) => `<span class="sw dash" style="border-color:${c}"></span>`;
     let h = `<div class="t">${o.dayName(st)} · ${o.hhmm(st)}${V.sim ? ` · ${t.simulation}` : ""}</div>`;
-    h += row(`${t.price} <span style="color:${T.cls[k]};margin-left:4px">${t.classes[k]}</span>`, this._fmtP(V.p[i], V.unit), `<span class="sw" style="background:${T.cls[k]}"></span>`, "hl");
-    h += row(t.valley, this._fmtP(V.valley[i], V.unit), dash(T.line.valley), charge ? "hl" : "");
-    h += row(t.effective, this._fmtP(V.effective[i], V.unit), dash(T.line.effective), discharge ? "hl" : "");
-    if (V.costOut !== null) {
+    if (V.p[i] == null) h += row(t.price, "—");
+    else {
+      h += row(`${t.price} <span style="color:${T.cls[k]};margin-left:4px">${t.classes[k]}</span>`, this._fmtP(V.p[i], V.unit), `<span class="sw" style="background:${T.cls[k]}"></span>`, "hl");
+      h += row(t.valley, this._fmtP(V.valley[i], V.unit), dash(T.line.valley), charge ? "hl" : "");
+      h += row(t.effective, this._fmtP(V.effective[i], V.unit), dash(T.line.effective), discharge ? "hl" : "");
+    }
+    if (V.costOut !== null && V.p[i] != null) {
       const m = V.p[i] - V.costOut, pct = (x) => `${Math.round(x * 100)} %`;
       h += `<div class="s"></div>` + row(t.cost, this._fmtP(V.costOut, V.unit));
       h += `<div class="n">${V.eff ? t.cost_eff(this._fmtP(V.avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(V.avg, V.unit))}</div>`;

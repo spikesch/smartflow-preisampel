@@ -48,6 +48,11 @@ OPTIONAL_REGULATOR_KEYS = ("very_expensive_threshold",)
 # BSFAI-Sensoren, deren Historie der Verlaufsbalken braucht.
 STATUS_SENSOR_KEYS = ("ai_status", "decision_reason")
 
+# BSFAI-Sensoren, die nur die Karte beim Zurueckblaettern braucht (Verlauf des
+# Bezugspreises). Loesen keine Neuberechnung aus; aeltere BSFAI-Versionen
+# haben sie evtl. nicht - dann bleibt das Zurueckblaettern ohne Preise.
+HISTORY_SENSOR_KEYS = ("price_now",)
+
 # BSFAI-Sensoren mit Zahlenwerten (unique_id-Suffix)
 VALUE_SENSOR_KEYS = (
     "current_valley_threshold",

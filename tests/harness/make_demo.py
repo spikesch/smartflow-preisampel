@@ -120,6 +120,54 @@ while t <= NOW:
         last_ai = ai
     t += timedelta(minutes=5)
 
+# Vortage fürs Zurückblättern: Bezugspreis und BSFAI-Schwellen je Viertelstunde, wie sie
+# im Verlauf von HA stehen. Eigener Zufall, damit der heutige Tag (README-Bilder) gleich bleibt.
+# 8.12. ganzer Tag, 7.12. erst ab 06:00 (wie am Tag der Installation), davor nichts.
+rnd = random.Random(11)
+PAST = {"price": [], "valley": [], "peak": [], "effective": []}
+past_days = [(DAY0 - timedelta(days=2), [p + 0.02 for p in day2], 24), (DAY0 - timedelta(days=1), [p - 0.01 for p in day1], 0)]
+for d0, hours, skip in past_days:
+    pts = []
+    for h, price in enumerate(hours + day1):  # Vorschau: der Tag selbst und der nächste
+        for q in range(4):
+            st0 = d0 + timedelta(hours=h, minutes=15 * q)
+            pts.append((st0, st0 + timedelta(minutes=15), round(price + rnd.uniform(-0.015, 0.015), 4)))
+    sl = L.fill_gaps(L.split_slots(pts, fill=False))
+    for i in range(skip, 96):
+        # BSFAI rechnet zu jeder Viertelstunde mit den Preisen ab jetzt
+        lad_i = L.ladder(sl[i:], S, sl[i][0])
+        lu = sl[i][0].timestamp() + 3
+        PAST["price"].append({"s": str(sl[i][1]), "lu": lu})
+        for k in ("valley", "peak", "effective"):
+            PAST[k].append({"s": str(lad_i[k][0]), "lu": lu})
+    # Haus, PV, Akku und BSFAI an diesem Tag (einfaches Muster)
+    socp = 40.0
+    t5 = d0 + timedelta(hours=skip / 4)
+    while t5 < d0 + timedelta(days=1):
+        pv, house = pv_w(t5), house_w(t5)
+        lh = local_h(t5)
+        chz = 900.0 if lh < 5 and socp < 80 else 0.0
+        dz = min(700.0, house * 0.6) if 17 <= lh < 21 and socp > 15 else 0.0
+        socp = min(100.0, max(0.0, socp + (chz * 0.93 - dz / 0.93) / 12 / 1000 / CAP_Z * 100))
+        ms = int(t5.timestamp() * 1000)
+        for kk, v in (("bat", dz - chz), ("grid", house + chz - dz - pv), ("pv", pv), ("a2c", 0.0), ("a2d", 0.0)):
+            rows[kk].append({"start": ms, "end": ms + 300000, "mean": round(v, 1)})
+        lu = t5.timestamp()
+        hist[ID["soc"]].append({"s": f"{socp:.1f}", "lu": lu})
+        ai, why = ("price_charge", "valley_opportunity_charge") if chz else ("expensive_discharge", "price_based_discharge") if dz else ("standby", "state_idle")
+        if not hist[ID["ai"]] or hist[ID["ai"]][-1]["s"] != ai or hist[ID["ai"]][-1]["lu"] > lu:
+            hist[ID["ai"]].append({"s": ai, "lu": lu})
+            hist[ID["why"]].append({"s": why, "lu": lu})
+        t5 += timedelta(minutes=5)
+for k in (*rows, ):
+    rows[k].sort(key=lambda r: r["start"])
+for k in (ID["soc"], ID["ai"], ID["why"]):
+    hist[k].sort(key=lambda e: e["lu"])
+PID = {"price": "sensor.battery_smartflow_ai_aktuell_bezugspreis", "valley": "sensor.battery_smartflow_ai_aktuelle_valley_schwelle",
+       "peak": "sensor.battery_smartflow_ai_aktuelle_peak_schwelle", "effective": "sensor.battery_smartflow_ai_effektive_entladeschwelle"}
+for k, id_ in PID.items():
+    hist[id_] = PAST[k]
+
 w = lambda name, unit="W", dc="power": {"unit_of_measurement": unit, "device_class": dc, "friendly_name": name}
 last = lambda k: str(rows[k][-1]["mean"])
 lad["battery"]["soc"] = round(soc_z, 1)
@@ -132,6 +180,8 @@ ents = {
     "ai_status": ID["ai"], "decision_reason": ID["why"], "soc": ID["soc"],
     "battery_power": ID["bat"], "grid_power": [ID["grid"]], "grid_import": None, "pv": [ID["pv"]],
     "additional_battery_charge": ID["a2c"], "additional_battery_discharge": ID["a2d"],
+    "price_now": PID["price"], "current_valley_threshold": PID["valley"],
+    "current_peak_threshold": PID["peak"], "effective_discharge_threshold": PID["effective"],
 }
 entity = "sensor.preisampel_battery_smartflow_ai_preisstufe"
 num = lambda v, mn, mx, st, unit, name: {"state": str(v), "attributes": {"min": mn, "max": mx, "step": st, "mode": "box", "unit_of_measurement": unit, "friendly_name": name}}
@@ -153,6 +203,7 @@ states = {
     ID["pv"]: {"state": last("pv"), "attributes": w("PV-Leistung")},
     ID["a2c"]: {"state": last("a2c"), "attributes": w("Akku 2 Ladeleistung")},
     ID["a2d"]: {"state": last("a2d"), "attributes": w("Akku 2 Entladeleistung")},
+    **{id_: {"state": PAST[k][-1]["s"], "attributes": w(k, "€/kWh", "monetary")} for k, id_ in PID.items()},
 }
 for k, v in states.items():
     v["entity_id"] = k

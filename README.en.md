@@ -65,6 +65,7 @@ the price traffic light then uses the sensors BSFAI creates for the device.
 - **Thresholds** as lines: charge threshold (valley), discharge threshold, peak threshold and the fixed
   very-cheap and very-expensive thresholds. Tapping a legend entry shows or hides it
 - **History**: a strip below the chart shows what BSFAI actually did (charging · discharging · idle)
+- **Previous days**: use ‹ › at the top to page back – prices and the thresholds BSFAI used back then, plus battery, grid import and PV. As far back as Home Assistant keeps its history (usually 10 days). The simulator only applies to today.
 - **State of charge, grid import and PV** (see [New in 2.0](#new-in-20))
 - **Simulator** with five sliders: valley discount, peak markup, profit margin, very-cheap and very-expensive threshold.
   If the BSFAI version has no very-expensive threshold, the "very expensive" level, its line and its slider are left out; everything else works as before.
