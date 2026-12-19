@@ -98,7 +98,7 @@ The price traffic light does not know individual appliances.
 - For the state of charge, grid and PV curves the sensors should be recorded by the recorder (Home Assistant default)
 
 Settings, thresholds and charge prices are read from BSFAI's entities, the prices from the price forecast sensor you
-choose – usually the same one as in BSFAI (Tibber, Nord Pool, EPEX, aWATTar …).
+choose – usually the same one as in BSFAI (Tibber, Nord Pool, EPEX, aWATTar, Zonneplan …).
 
 ## Installation
 

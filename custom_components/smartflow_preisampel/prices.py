@@ -2,8 +2,8 @@
 
 Reine Rechenlogik ohne Home-Assistant-Abhaengigkeit. Versteht die gaengigen
 Formen der Strompreis-Integrationen (Tibber-Export, Nord Pool, EPEX Spot,
-Octopus, aWATTar ...) so, wie Battery SmartFlow AI sie auch liest: alle
-Intervalle ab Beginn des heutigen Tages, Preise je kWh.
+Octopus, aWATTar, Zonneplan ...) so, wie Battery SmartFlow AI sie auch liest:
+alle Intervalle ab Beginn des heutigen Tages, Preise je kWh.
 """
 
 from __future__ import annotations
@@ -18,6 +18,10 @@ START_KEYS = ("start_time", "starts_at", "start", "time")
 END_KEYS = ("end_time", "ends_at", "end")
 PRICE_KEYS = ("price_per_kwh", "value_inc_vat", "total", "value", "unit_rate", "price")
 CENT_UNITS = ("ct/kwh", "cent/kwh", "c/kwh")
+# Zonneplan: Liste "forecast" mit start_date/end_date, Bruttopreis als
+# Ganzzahl in 1/10.000.000 Euro (price_tax_included.amount, bei den
+# Stundenwerten electricity_price) - wie BSFAIs ZonneplanForecastAdapter
+ZONNEPLAN_DIVISOR = 10_000_000.0
 SHORTEST = timedelta(minutes=15)
 LONGEST = timedelta(hours=2)
 
@@ -46,6 +50,27 @@ def _items(attributes: Mapping) -> list[Mapping]:
     for key in CONTAINER_KEYS:
         if key in attributes:
             visit(attributes[key])
+    return found
+
+
+def _zonneplan(attributes: Mapping) -> list[tuple]:
+    """Zonneplan-Eintraege als (Beginn, Ende, Preis in EUR/kWh) - roh, ungeprueft."""
+    items = attributes.get("forecast")
+    if not isinstance(items, (list, tuple)):
+        return []
+    found = []
+    for item in items:
+        if not isinstance(item, Mapping) or "start_date" not in item:
+            continue
+        price = item.get("price_tax_included")
+        amount = price.get("amount") if isinstance(price, Mapping) else item.get("electricity_price")
+        if amount is None or isinstance(amount, bool):
+            continue
+        try:
+            value = float(amount) / ZONNEPLAN_DIVISOR
+        except (TypeError, ValueError, OverflowError):
+            continue
+        found.append((item.get("start_date"), item.get("end_date"), value))
     return found
 
 
@@ -96,6 +121,14 @@ def forecast_points(
     source_unit = _first(attributes, ("unit_of_measurement", "unit"))
     source_currency = attributes.get("currency")
     pending: list[tuple] = []  # (start, end | None, price, unit, currency)
+
+    # Zonneplan gibt es nur in Euro; per_kwh verwirft es bei anderer Waehrung
+    for raw_start, raw_end, price in _zonneplan(attributes):
+        start = when(raw_start) if raw_start else None
+        end = when(raw_end) if raw_end else None
+        if start is None or (raw_end and (end is None or end <= start)):
+            continue
+        pending.append((start, end, price, "EUR/kWh", None))
 
     for item in _items(attributes):
         if "validFrom" in item and "validTo" in item:

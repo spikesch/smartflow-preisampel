@@ -99,7 +99,7 @@ Einzelne Verbraucher kennt die Preisampel nicht.
 - Für Ladestand-, Netz- und PV-Kurven: die Sensoren sollten vom Recorder aufgezeichnet werden (Standard in Home Assistant)
 
 Regler, Schwellen und Ladepreise liest die Preisampel aus den Entities von BSFAI, die Preise aus dem Sensor mit der
-Preisprognose, den du auswählst – in der Regel derselbe wie in BSFAI (Tibber, Nord Pool, EPEX, aWATTar …).
+Preisprognose, den du auswählst – in der Regel derselbe wie in BSFAI (Tibber, Nord Pool, EPEX, aWATTar, Zonneplan …).
 
 ## Installation
 
