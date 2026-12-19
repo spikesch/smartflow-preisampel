@@ -1,0 +1,30 @@
+name: Release-Datei pruefen
+
+# Die Releases dieses Repositorys sind unveraenderlich: die ZIP, die HACS laedt,
+# muss beim Anlegen dabei sein - dafuer scripts/release.sh benutzen.
+# Diese Pruefung schlaegt fehl (GitHub schickt dann eine Mail), wenn ein Release
+# ohne ZIP veroeffentlicht wurde. Dann sofort einen neuen Release MIT ZIP machen:
+# HACS kann die Version ohne ZIP nicht installieren.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ZIP am Release?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx smartflow_preisampel.zip; then
+            echo "smartflow_preisampel.zip ist da."
+          else
+            echo "::error::Release $TAG hat keine smartflow_preisampel.zip - HACS kann diese Version nicht installieren. Sofort einen neuen Release mit scripts/release.sh machen."
+            exit 1
+          fi
