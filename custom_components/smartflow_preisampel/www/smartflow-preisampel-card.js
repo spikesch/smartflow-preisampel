@@ -523,7 +523,8 @@ class SmartflowPreisampelCard extends HTMLElement {
     const ents = st.attributes.entities || {}, L = st.attributes.ladder || {};
     const { t0, t1 } = this._day(off), step = 900, n = Math.round((t1 - t0) / step);
     const ids = { p: ents.price_now, valley: ents.current_valley_threshold, peak: ents.current_peak_threshold,
-      effective: ents.effective_discharge_threshold, very_cheap: ents.very_cheap_price, very_expensive: ents.very_expensive_threshold };
+      effective: ents.effective_discharge_threshold, very_cheap: ents.very_cheap_price, very_expensive: ents.very_expensive_threshold,
+      avg: ents.economics_average_battery_charge_price, avg2: ents.avg_charge_price };
     const H = { off, t0, step, n, has: false, missing: !ids.p };
     if (ids.p) {
       try {
@@ -567,7 +568,11 @@ class SmartflowPreisampelCard extends HTMLElement {
           valley = gap(valley); peak = gap(peak); effective = gap(effective);
           const cls = p.map((pr, i) => (pr == null ? "-" : vc > 0 && pr <= vc ? "b" : pr <= valley[i] ? "l" : vx > 0 && pr >= vx ? "x"
             : pr >= peak[i] ? "p" : pr >= effective[i] ? "h" : "m")).join("");
-          Object.assign(H, { has: true, p, valley, peak, effective, cls, very_cheap: vc, very_expensive: vx });
+          // Ø Ladepreis von damals für „Akku-Strom kostet“ und „Entladen bringt“ im Tooltip
+          let avgs = perSlot(ids.avg);
+          if (!avgs.some((v) => v != null)) avgs = perSlot(ids.avg2);
+          avgs = avgs.some((v) => v != null) ? gap(fill(avgs)) : null;
+          Object.assign(H, { has: true, p, valley, peak, effective, cls, very_cheap: vc, very_expensive: vx, avgs });
         }
       } catch (e) { console.warn("smartflow-preisampel: Verlauf", e); }
     }
@@ -596,9 +601,10 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (this._off) {
       const H = this._hist;
       if (!H || !H.has) return null;
-      const cur = this._state()?.attributes?.ladder?.currency || this._hass.config?.currency;
+      const L = this._state()?.attributes?.ladder || {}, cur = L.currency || this._hass.config?.currency;
+      const eff = typeof L.efficiency === "number" && L.efficiency > 0 ? L.efficiency : null;
       return { p: H.p, valley: H.valley, peak: H.peak, effective: H.effective, cls: H.cls, very_cheap: H.very_cheap, very_expensive: H.very_expensive, sim: false,
-        n: H.n, t0: H.t0 * 1000, step: H.step * 1000, unit: this._unit(cur), nowIndex: H.n - 1, currency: cur, avg: null, eff: null, costOut: null, past: true };
+        n: H.n, t0: H.t0 * 1000, step: H.step * 1000, unit: this._unit(cur), nowIndex: H.n - 1, currency: cur, avg: null, eff, costOut: null, avgs: H.avgs, past: true };
     }
     const L = this._state()?.attributes?.ladder;
     if (!L || !L.n) return null;
@@ -1241,10 +1247,11 @@ class SmartflowPreisampelCard extends HTMLElement {
       h += row(t.valley, this._fmtP(V.valley[i], V.unit), dash(T.line.valley), charge ? "hl" : "");
       h += row(t.effective, this._fmtP(V.effective[i], V.unit), dash(T.line.effective), discharge ? "hl" : "");
     }
-    if (V.costOut !== null && V.p[i] != null) {
-      const m = V.p[i] - V.costOut, pct = (x) => `${Math.round(x * 100)} %`;
-      h += `<div class="s"></div>` + row(t.cost, this._fmtP(V.costOut, V.unit));
-      h += `<div class="n">${V.eff ? t.cost_eff(this._fmtP(V.avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(V.avg, V.unit))}</div>`;
+    const avg = V.avgs ? V.avgs[i] : V.avg, costOut = V.avgs ? (avg == null ? null : avg / (V.eff || 1)) : V.costOut;
+    if (costOut !== null && V.p[i] != null) {
+      const m = V.p[i] - costOut, pct = (x) => `${Math.round(x * 100)} %`;
+      h += `<div class="s"></div>` + row(t.cost, this._fmtP(costOut, V.unit));
+      h += `<div class="n">${V.eff ? t.cost_eff(this._fmtP(avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(avg, V.unit))}</div>`;
       h += `<div class="r hl"><i title="${t.margin_now_title}">${t.margin_now}</i><b style="color:${m >= 0 ? T.cls.l : T.cls.p}">${this._fmtSigned(m, V.unit)}</b></div>`;
     }
     const act = this._cfg.show_history ? this._act : null;

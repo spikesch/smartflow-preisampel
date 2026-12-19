@@ -124,7 +124,7 @@ while t <= NOW:
 # im Verlauf von HA stehen. Eigener Zufall, damit der heutige Tag (README-Bilder) gleich bleibt.
 # 8.12. ganzer Tag, 7.12. erst ab 06:00 (wie am Tag der Installation), davor nichts.
 rnd = random.Random(11)
-PAST = {"price": [], "valley": [], "peak": [], "effective": []}
+PAST = {"price": [], "valley": [], "peak": [], "effective": [], "avg": []}
 past_days = [(DAY0 - timedelta(days=2), [p + 0.02 for p in day2], 24), (DAY0 - timedelta(days=1), [p - 0.01 for p in day1], 0)]
 for d0, hours, skip in past_days:
     pts = []
@@ -140,6 +140,8 @@ for d0, hours, skip in past_days:
         PAST["price"].append({"s": str(sl[i][1]), "lu": lu})
         for k in ("valley", "peak", "effective"):
             PAST[k].append({"s": str(lad_i[k][0]), "lu": lu})
+        if i % 4 == 0:  # Ø Ladepreis steigt über die Tage langsam auf den heutigen Wert
+            PAST["avg"].append({"s": str(round(0.25 + 0.02 * len(PAST["avg"]) / 42, 4)), "lu": lu})
     # Haus, PV, Akku und BSFAI an diesem Tag (einfaches Muster)
     socp = 40.0
     t5 = d0 + timedelta(hours=skip / 4)
@@ -164,7 +166,8 @@ for k in (*rows, ):
 for k in (ID["soc"], ID["ai"], ID["why"]):
     hist[k].sort(key=lambda e: e["lu"])
 PID = {"price": "sensor.battery_smartflow_ai_aktuell_bezugspreis", "valley": "sensor.battery_smartflow_ai_aktuelle_valley_schwelle",
-       "peak": "sensor.battery_smartflow_ai_aktuelle_peak_schwelle", "effective": "sensor.battery_smartflow_ai_effektive_entladeschwelle"}
+       "peak": "sensor.battery_smartflow_ai_aktuelle_peak_schwelle", "effective": "sensor.battery_smartflow_ai_effektive_entladeschwelle",
+       "avg": "sensor.battery_smartflow_ai_o_akku_ladepreis"}
 for k, id_ in PID.items():
     hist[id_] = PAST[k]
 
@@ -182,6 +185,7 @@ ents = {
     "additional_battery_charge": ID["a2c"], "additional_battery_discharge": ID["a2d"],
     "price_now": PID["price"], "current_valley_threshold": PID["valley"],
     "current_peak_threshold": PID["peak"], "effective_discharge_threshold": PID["effective"],
+    "economics_average_battery_charge_price": PID["avg"],
 }
 entity = "sensor.preisampel_battery_smartflow_ai_preisstufe"
 num = lambda v, mn, mx, st, unit, name: {"state": str(v), "attributes": {"min": mn, "max": mx, "step": st, "mode": "box", "unit_of_measurement": unit, "friendly_name": name}}
