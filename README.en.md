@@ -111,8 +111,8 @@ choose – usually the same one as in BSFAI (Tibber, Nord Pool, EPEX, aWATTar, Z
 
 ### Manually
 
-Copy the folder `custom_components/smartflow_preisampel` to `config/custom_components/`
-and restart Home Assistant.
+Download `smartflow_preisampel.zip` from the [latest release](https://github.com/spikesch/smartflow-preisampel/releases/latest), create the folder
+`config/custom_components/smartflow_preisampel`, unpack the ZIP into it and restart Home Assistant.
 
 ## Setup
 

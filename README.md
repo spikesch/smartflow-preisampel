@@ -112,8 +112,8 @@ Preisprognose, den du auswählst – in der Regel derselbe wie in BSFAI (Tibber,
 
 ### Von Hand
 
-Den Ordner `custom_components/smartflow_preisampel` nach `config/custom_components/` kopieren
-und Home Assistant neu starten.
+`smartflow_preisampel.zip` aus dem [neuesten Release](https://github.com/spikesch/smartflow-preisampel/releases/latest) herunterladen, den Ordner
+`config/custom_components/smartflow_preisampel` anlegen, die ZIP dort hinein entpacken und Home Assistant neu starten.
 
 ## Einrichtung
 
