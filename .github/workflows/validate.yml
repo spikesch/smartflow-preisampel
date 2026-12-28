@@ -32,3 +32,4 @@ jobs:
         with:
           node-version: 22
       - run: node --check custom_components/smartflow_preisampel/www/smartflow-preisampel-card.js
+      - run: node tests/test_stock.mjs

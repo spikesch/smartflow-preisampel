@@ -33,6 +33,13 @@ Tapping a grid import bar shows where that hour's electricity went:
 
 The pictures show sample data with two batteries. You choose the colour scheme in the card editor.
 
+## New in 2.3
+
+- **What did the energy in the battery cost?** If you like, the header shows what you paid for the energy that is in the
+  battery right now and whether discharging pays off at the current price, e.g. “Energy in the battery: paid 17.2 ct/kWh,
+  21.2 ct/kWh incl. charging losses · Discharging pays off: +5.3 ct/kWh”. Switch it on in the card editor: “Show the cost of
+  the energy in the battery” (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery))
+
 ## New in 2.1
 
 - **Public entities only:** settings, thresholds and charge prices are read from Battery SmartFlow AI's entities,
@@ -150,6 +157,7 @@ extra_soc_name: Battery 2
 | `height` | `340` | Chart height in pixels (250–900) |
 | `battery_name` | name of the state of charge sensor | Name of the battery BSFAI controls – on its line and, if there is a second battery, on the history strip |
 | `show_history` | `true` | Show the history strip (what BSFAI did) |
+| `show_stored_cost` | `false` | Show in the header what the energy in the battery has cost and whether discharging pays off (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery)) |
 | `show_simulator` | `true` | Show the simulator |
 | `simulation_on` | `true` | Simulator switched on when the card opens |
 | `extra_soc` | – | Additional state of charge sensor, drawn as its own line |
@@ -210,6 +218,25 @@ expensive hours, where it saves the most. It only discharges above the discharge
 Please note: the saving is an **average view**. The charge price is averaged over the whole runtime, not the price of
 the energy currently in the battery. The efficiency is an approximation – energy the battery exports to the grid
 instead of the house is not counted as discharge by BSFAI.
+
+### Cost of the energy in the battery
+
+For a closer look, switch on **“Show the cost of the energy in the battery”** in the card editor. The card then no longer
+uses the average since the beginning but the energy that is in the battery **right now**. This value is then also used for
+the tooltip, the saving in the simulator and “Optimise”; the thresholds are still calculated like BSFAI does.
+
+To do so, the card replays the last 5 days in 5-minute steps:
+
+- Every charge mixes its price into the battery content. Discharging reduces the content but does not change the price per
+  kWh. When the battery reaches its minimum state of charge, the calculation starts afresh.
+- **Grid energy** counts at the price when it was charged, **PV surplus** at the feed-in tariff you gave up, energy from a
+  **second battery** at the grid price at that moment.
+- **Discharging pays off** when the current price is higher than this cost including charging losses. BSFAI may still wait
+  if more expensive hours are coming.
+
+This needs the state of charge, the battery power and the BSFAI sensor for the current grid price in the Home Assistant
+history. If the price is unknown for more than 30 % of the content, the card shows “cost not known yet” and uses the average
+charge price. Like the split of the grid import, this is an estimate based on measurements.
 
 ### Saving in the simulator – per kWh and in total
 

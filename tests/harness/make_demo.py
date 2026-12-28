@@ -168,6 +168,11 @@ for k in (ID["soc"], ID["ai"], ID["why"]):
 PID = {"price": "sensor.battery_smartflow_ai_aktuell_bezugspreis", "valley": "sensor.battery_smartflow_ai_aktuelle_valley_schwelle",
        "peak": "sensor.battery_smartflow_ai_aktuelle_peak_schwelle", "effective": "sensor.battery_smartflow_ai_effektive_entladeschwelle",
        "avg": "sensor.battery_smartflow_ai_o_akku_ladepreis"}
+# Bezugspreis von heute bis jetzt: daraus rechnet die Karte, was der Strom im Akku gekostet hat
+for i, price in enumerate(lad["p"]):
+    lu = (DAY0 + timedelta(minutes=15 * i)).timestamp() + 3
+    if lu <= NOW.timestamp():
+        PAST["price"].append({"s": str(price), "lu": lu})
 for k, id_ in PID.items():
     hist[id_] = PAST[k]
 
