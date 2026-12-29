@@ -34,6 +34,11 @@ Ein Tipp auf einen Netzbezug-Balken zeigt, wohin der Strom dieser Stunde ging:
 
 Die Bilder zeigen Beispieldaten mit zwei Akkus. Die Farbwelt wählst du im Karten-Editor.
 
+## Neu in 2.4
+
+- **Zweite blaue Linie, gestrichelt:** der Preis des Stroms im Akku **inklusive Ladeverlusten**. Liegt der Strompreis
+  darüber, lohnt sich Entladen (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku))
+
 ## Neu in 2.3
 
 - **Was hat der Strom im Akku gekostet?** Eine **blaue Linie** im Diagramm zeigt, was eine kWh gekostet hat, die gerade im
@@ -75,7 +80,7 @@ Dann nimmt die Preisampel die Sensoren, die BSFAI für das Gerät anlegt.
 - **Preisstufen** als Farbflächen je 15-Minuten-Abschnitt: sehr billig · Talpreis · neutral · teuer · Peak · sehr teuer
 - **Schwellen** als Linien: Ladeschwelle (Tal), Entladeschwelle, Peak-Schwelle sowie die festen Sehr-billig- und Sehr-teuer-Schwellen.
   Ein Tipp auf einen Eintrag der Legende blendet ihn ein oder aus
-- **Strom im Akku** als blaue Linie: was eine kWh gekostet hat, die gerade im Akku steckt
+- **Strom im Akku** als blaue Linie: was eine kWh gekostet hat, die gerade im Akku steckt; gestrichelt inklusive Ladeverlusten
 - **Verlauf**: eine Leiste unter dem Diagramm zeigt, was BSFAI tatsächlich getan hat (lädt · entlädt · bereit)
 - **Zurückblättern**: mit ‹ › oben siehst du frühere Tage – Preise und die Schwellen, die BSFAI damals hatte, dazu Akku, Netzbezug und PV. So weit, wie Home Assistant den Verlauf aufhebt (normalerweise 10 Tage). Der Simulator gilt nur für heute.
 - **Ladestand, Netzbezug und PV** (siehe [Neu in 2.0](#neu-in-20))
@@ -162,7 +167,7 @@ extra_soc_name: Akku 2
 | `height` | `340` | Höhe des Diagramms in Pixel (250–900) |
 | `battery_name` | Name des Ladestand-Sensors | Name des Akkus, den BSFAI steuert – an der Linie und, wenn es einen zweiten Akku gibt, an der Verlaufsleiste |
 | `show_history` | `true` | Verlaufsleiste anzeigen (was BSFAI getan hat) |
-| `show_stored_cost` | `true` | Blaue Linie und Kopfzeile: was der Strom im Akku gekostet hat und ob sich Entladen lohnt (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku)) |
+| `show_stored_cost` | `true` | Blaue Linien und Kopfzeile: was der Strom im Akku gekostet hat und ob sich Entladen lohnt (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku)) |
 | `show_simulator` | `true` | Simulator anzeigen |
 | `simulation_on` | `true` | Simulator beim Öffnen eingeschaltet |
 | `extra_soc` | – | Zusätzlicher Ladestand-Sensor, wird als eigene Linie gezeichnet |
@@ -233,8 +238,13 @@ Wer das nicht möchte, schaltet im Karten-Editor **„Kosten des Stroms im Akku 
 Ø Akku-Ladepreis von BSFAI.
 
 Im Diagramm zeigt eine **blaue Linie**, was eine kWh gekostet hat, die jetzt im Akku steckt (ohne Ladeverluste). Liegt der
-Strompreis darüber, ist der Strom aus dem Akku billiger als der aus dem Netz. Ein Tipp auf „Strom im Akku“ in der Legende
-blendet sie aus; ist der Akku leer, gibt es keine Linie.
+Strompreis darüber, ist der Strom aus dem Akku billiger als der aus dem Netz.
+
+Die **gestrichelte blaue Linie** zeigt denselben Preis **inklusive Ladeverlusten**: Liegt der Strompreis über ihr, lohnt sich
+Entladen. Sie erscheint, sobald BSFAI genug gemessen hat, um den Wirkungsgrad zu kennen (ab 20 kWh geladener Energie).
+
+Ein Tipp auf „Strom im Akku“ oder „inkl. Ladeverlusten“ in der Legende blendet die Linie aus; ist der Akku leer, gibt es
+keine.
 
 Dafür spielt die Karte die letzten 5 Tage in 5-Minuten-Schritten nach:
 
@@ -246,7 +256,7 @@ Dafür spielt die Karte die letzten 5 Tage in 5-Minuten-Schritten nach:
   wenn noch teurere Stunden kommen.
 
 Nötig sind Ladestand, Akkuleistung und der BSFAI-Sensor „Aktuell Bezugspreis“ im Verlauf von Home Assistant. Ist der Preis
-für mehr als 30 % des Inhalts unbekannt, fehlt die blaue Linie, und die Karte rechnet mit dem Ø Akku-Ladepreis.
+für mehr als 30 % des Inhalts unbekannt, fehlen die blauen Linien, und die Karte rechnet mit dem Ø Akku-Ladepreis.
 Wie die Aufteilung des Netzbezugs ist das eine Schätzung aus Messwerten.
 
 ### Ersparnis im Simulator – je kWh und insgesamt

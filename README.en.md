@@ -33,6 +33,11 @@ Tapping a grid import bar shows where that hour's electricity went:
 
 The pictures show sample data with two batteries. You choose the colour scheme in the card editor.
 
+## New in 2.4
+
+- **Second blue line, dashed:** the cost of the energy in the battery **including charging losses**. When the electricity
+  price is above it, discharging pays off (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery))
+
 ## New in 2.3
 
 - **What did the energy in the battery cost?** A **blue line** in the chart shows what one kWh that is in the battery right
@@ -74,7 +79,7 @@ the price traffic light then uses the sensors BSFAI creates for the device.
 - **Price levels** as coloured areas per 15-minute slot: very cheap · valley · neutral · expensive · peak · very expensive
 - **Thresholds** as lines: charge threshold (valley), discharge threshold, peak threshold and the fixed
   very-cheap and very-expensive thresholds. Tapping a legend entry shows or hides it
-- **Energy in the battery** as a blue line: what one kWh that is in the battery right now has cost
+- **Energy in the battery** as a blue line: what one kWh that is in the battery right now has cost; dashed including charging losses
 - **History**: a strip below the chart shows what BSFAI actually did (charging · discharging · idle)
 - **Previous days**: use ‹ › at the top to page back – prices and the thresholds BSFAI used back then, plus battery, grid import and PV. As far back as Home Assistant keeps its history (usually 10 days). The simulator only applies to today.
 - **State of charge, grid import and PV** (see [New in 2.0](#new-in-20))
@@ -161,7 +166,7 @@ extra_soc_name: Battery 2
 | `height` | `340` | Chart height in pixels (250–900) |
 | `battery_name` | name of the state of charge sensor | Name of the battery BSFAI controls – on its line and, if there is a second battery, on the history strip |
 | `show_history` | `true` | Show the history strip (what BSFAI did) |
-| `show_stored_cost` | `true` | Blue line and header: what the energy in the battery has cost and whether discharging pays off (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery)) |
+| `show_stored_cost` | `true` | Blue lines and header: what the energy in the battery has cost and whether discharging pays off (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery)) |
 | `show_simulator` | `true` | Show the simulator |
 | `simulation_on` | `true` | Simulator switched on when the card opens |
 | `extra_soc` | – | Additional state of charge sensor, drawn as its own line |
@@ -232,8 +237,12 @@ BSFAI does. If you do not want this, switch off **“Show the cost of the energy
 average charge price is then used everywhere.
 
 In the chart a **blue line** shows what one kWh that is in the battery now has cost (without charging losses). When the
-electricity price is above it, energy from the battery is cheaper than from the grid. Tap “Energy in battery” in the legend
-to hide it; when the battery is empty there is no line.
+electricity price is above it, energy from the battery is cheaper than from the grid.
+
+The **dashed blue line** shows the same cost **including charging losses**: when the electricity price is above it,
+discharging pays off. It appears once BSFAI has measured enough to know the efficiency (from 20 kWh of charged energy).
+
+Tap “Energy in battery” or “incl. charging losses” in the legend to hide a line; when the battery is empty there is none.
 
 To do so, the card replays the last 5 days in 5-minute steps:
 
@@ -245,7 +254,7 @@ To do so, the card replays the last 5 days in 5-minute steps:
   if more expensive hours are coming.
 
 This needs the state of charge, the battery power and the BSFAI sensor for the current grid price in the Home Assistant
-history. If the price is unknown for more than 30 % of the content, there is no blue line and the card uses the average
+history. If the price is unknown for more than 30 % of the content, there are no blue lines and the card uses the average
 charge price. Like the split of the grid import, this is an estimate based on measurements.
 
 ### Saving in the simulator – per kWh and in total

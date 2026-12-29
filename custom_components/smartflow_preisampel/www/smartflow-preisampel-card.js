@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.3.0";
+const PA_VERSION = "2.4.0";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 // Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
@@ -51,6 +51,8 @@ const PA_TEXT = {
     stored: "Strom im Akku: bezahlt", stored_loss: (cost) => `mit Ladeverlusten ${cost}`, stored_empty: "Akku leer",
     stock_line: "Strom im Akku", stock_pill: (price) => `Akku ${price}`,
     stock_line_title: "Was eine kWh gekostet hat, die jetzt im Akku steckt (ohne Ladeverluste). Liegt der Strompreis über der Linie, ist der Strom aus dem Akku billiger als der aus dem Netz.",
+    stock_loss_line: "inkl. Ladeverlusten", stock_loss_pill: (price) => `inkl. Verluste ${price}`,
+    stock_loss_title: "Was eine kWh aus dem Akku wirklich kostet, Ladeverluste eingerechnet. Liegt der Strompreis über dieser Linie, lohnt sich Entladen.",
     stored_none: "Strom im Akku: Kosten noch unbekannt",
     stored_none_title: "Dafür braucht die Preisampel aus den letzten Tagen: Ladestand, Akkuleistung und den BSFAI-Sensor „Aktuell Bezugspreis“ – und den Preis, zu dem der größte Teil des Akku-Inhalts geladen wurde.",
     stored_title: "Was der Strom gekostet hat, der jetzt im Akku steckt – aus den Ladungen der letzten Tage: Netzstrom zum Preis beim Laden, PV-Überschuss zur entgangenen Einspeisevergütung, Strom aus einem anderen Akku zum Netzpreis in dem Moment. Der zweite Wert rechnet die Ladeverluste ein: Ab diesem Strompreis lohnt sich Entladen.",
@@ -110,6 +112,8 @@ const PA_TEXT = {
     stored: "Energy in the battery: paid", stored_loss: (cost) => `${cost} incl. charging losses`, stored_empty: "Battery empty",
     stock_line: "Energy in battery", stock_pill: (price) => `Battery ${price}`,
     stock_line_title: "What one kWh that is in the battery now has cost (without charging losses). When the electricity price is above the line, energy from the battery is cheaper than from the grid.",
+    stock_loss_line: "incl. charging losses", stock_loss_pill: (price) => `incl. losses ${price}`,
+    stock_loss_title: "What one kWh from the battery really costs, charging losses included. When the electricity price is above this line, discharging pays off.",
     stored_none: "Energy in the battery: cost not known yet",
     stored_none_title: "This needs data from the last few days: state of charge, battery power and the BSFAI sensor for the current grid price – and the price at which most of the energy in the battery was charged.",
     stored_title: "What the energy now in the battery has cost – from the charging of the last few days: grid energy at the price when it was charged, PV surplus at the feed-in tariff you gave up, energy from another battery at the grid price at that moment. The second value includes charging losses: above this electricity price discharging pays off.",
@@ -770,7 +774,10 @@ class SmartflowPreisampelCard extends HTMLElement {
       if ((k === "very_cheap" || k === "very_expensive") && !(V[k] > 0)) continue;
       items.push({ key: k, sw: `<i class="sw dash" style="border-color:${T.line[k]}"></i>`, label: t.short[k], title: t[k] });
     }
-    if (V.stock && !V.stock.empty) items.push({ key: "stock", sw: `<i class="sw ln" style="background:${T.line.stock}"></i>`, label: t.stock_line, title: t.stock_line_title });
+    if (V.stock && !V.stock.empty) {
+      items.push({ key: "stock", sw: `<i class="sw ln" style="background:${T.line.stock}"></i>`, label: t.stock_line, title: t.stock_line_title });
+      if (V.eff) items.push({ key: "stock_loss", sw: `<i class="sw dash" style="border-color:${T.line.stock}"></i>`, label: t.stock_loss_line, title: t.stock_loss_title });
+    }
     if (this._cfg.show_history && this._act) {
       items.push(null);
       const ks = ["c", "d", "i"].filter((k) => this._act.states.includes(k));
@@ -1060,6 +1067,9 @@ class SmartflowPreisampelCard extends HTMLElement {
     // Blaue Linie: was der Strom gekostet hat, der jetzt im Akku steckt (Option show_stored_cost)
     const stock = V.stock && !V.stock.empty && vis("stock") ? V.stock.avg : null;
     if (stock !== null) all.push(stock * f);
+    // Gestrichelt dazu: derselbe Preis mit Ladeverlusten – ab hier lohnt sich Entladen. Ohne bekannten Wirkungsgrad keine Linie
+    const stockLoss = V.stock && !V.stock.empty && V.eff && vis("stock_loss") ? V.costOut : null;
+    if (stockLoss !== null) all.push(stockLoss * f);
     const hi = Math.max(...all), lo = Math.min(0, ...all);
     const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
     const pStep = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
@@ -1245,6 +1255,11 @@ class SmartflowPreisampelCard extends HTMLElement {
       this._el("line", { ...at, stroke: T.surf, "stroke-width": 5, "stroke-opacity": 0.7 }, g);
       this._el("line", { ...at, stroke: T.line.stock, "stroke-width": 2.6 }, g);
     }
+    if (stockLoss !== null) {
+      const at = { x1: x0, x2: x1, y1: Yp(stockLoss), y2: Yp(stockLoss) };
+      this._el("line", { ...at, stroke: T.surf, "stroke-width": 4.4, "stroke-opacity": 0.6 }, g);
+      this._el("line", { ...at, stroke: T.line.stock, "stroke-width": 2.2, "stroke-dasharray": "9 6" }, g);
+    }
     if (now > t0 && now < t1) {
       this._el("line", { x1: X(now), x2: X(now), y1: y0, y2: y1 + stripH, stroke: T.now, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, g);
       this._txt(g, X(now), y0 - 4, `${t.now} ${hhmm(now)}`, { class: "ax", fill: T.now, "text-anchor": "middle" });
@@ -1304,6 +1319,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       SOC.forEach((s, i) => { const v = s[s.length - 1].v; if (v != null && vis("bat" + i)) items.push({ y: Ys(v), s: `${this._num(v, 0)} %`, c: T.bats[i % T.bats.length] }); });
       if (V.nowIndex >= 0) { const k = V.cls[V.nowIndex]; items.push({ y: Yp(V.p[V.nowIndex]), s: `${this._num(V.p[V.nowIndex] * f, V.unit.digits)} ${V.unit.short}`, c: T.cls[k] }); }
       if (stock !== null) items.push({ y: Yp(stock), s: t.stock_pill(`${this._num(stock * f, V.unit.digits)} ${V.unit.short}`), c: T.line.stock });
+      if (stockLoss !== null) items.push({ y: Yp(stockLoss), s: t.stock_loss_pill(`${this._num(stockLoss * f, V.unit.digits)} ${V.unit.short}`), c: T.line.stock });
       if (PV.length && vis("pv")) { const v = PV[PV.length - 1].v || 0; items.push({ y: Math.min(Yb(v), y1 - 10), s: `PV ${v < 1 ? this._num(v * 1000, 0) + " W" : this._num(v, 1) + " kW"}`, c: T.pv }); }
     }
     items.forEach((it) => { it.cy = it.y; });
