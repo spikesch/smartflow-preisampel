@@ -100,7 +100,7 @@ The price traffic light does not know individual appliances.
 
 ## Requirements
 
-- Home Assistant 2024.10 or newer
+- Home Assistant 2024.11 or newer
 - [Battery SmartFlow AI](https://github.com/PalmManiac/battery-smartflow-ai), set up and running
   (tested with 5.1.x and 5.2.x, most recently 5.2.6; checked against 6.0, including energy scopes made of several sensors)
 - For the state of charge, grid and PV curves the sensors should be recorded by the recorder (Home Assistant default)
@@ -224,6 +224,10 @@ instead of the house is not counted as discharge by BSFAI.
 For a closer look, switch on **“Show the cost of the energy in the battery”** in the card editor. The card then no longer
 uses the average since the beginning but the energy that is in the battery **right now**. This value is then also used for
 the tooltip, the saving in the simulator and “Optimise”; the thresholds are still calculated like BSFAI does.
+
+In the chart a **blue line** shows what one kWh that is in the battery now has cost (without charging losses). When the
+electricity price is above it, energy from the battery is cheaper than from the grid. Tap “Energy in battery” in the legend
+to hide it; when the battery is empty there is no line.
 
 To do so, the card replays the last 5 days in 5-minute steps:
 

@@ -101,7 +101,7 @@ Einzelne Verbraucher kennt die Preisampel nicht.
 
 ## Voraussetzungen
 
-- Home Assistant 2024.10 oder neuer
+- Home Assistant 2024.11 oder neuer
 - [Battery SmartFlow AI](https://github.com/PalmManiac/battery-smartflow-ai), eingerichtet und laufend
   (getestet mit 5.1.x und 5.2.x, zuletzt 5.2.6; mit 6.0 geprüft, auch mit Energie-Bereichen aus mehreren Sensoren)
 - Für Ladestand-, Netz- und PV-Kurven: die Sensoren sollten vom Recorder aufgezeichnet werden (Standard in Home Assistant)
@@ -225,6 +225,10 @@ ins Netz statt ins Haus abgibt, zählt BSFAI nicht als Entladung.
 Wer es genauer wissen will, schaltet im Karten-Editor **„Kosten des Stroms im Akku anzeigen“** ein. Dann rechnet die
 Preisampel nicht mit dem Durchschnitt seit Beginn, sondern mit dem Strom, der **jetzt** im Akku steckt. Dieser Wert gilt
 dann auch für den Tooltip, die Ersparnis im Simulator und „Optimieren“; die Schwellen rechnen weiter wie BSFAI.
+
+Im Diagramm zeigt eine **blaue Linie**, was eine kWh gekostet hat, die jetzt im Akku steckt (ohne Ladeverluste). Liegt der
+Strompreis darüber, ist der Strom aus dem Akku billiger als der aus dem Netz. Ein Tipp auf „Strom im Akku“ in der Legende
+blendet sie aus; ist der Akku leer, gibt es keine Linie.
 
 Dafür spielt die Karte die letzten 5 Tage in 5-Minuten-Schritten nach:
 

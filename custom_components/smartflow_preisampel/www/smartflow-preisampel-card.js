@@ -49,6 +49,8 @@ const PA_TEXT = {
     past_none: "Für diesen Tag ist kein Preisverlauf gespeichert. Home Assistant behält den Verlauf normalerweise 10 Tage.",
     past_old: "Für frühere Tage braucht die Preisampel den BSFAI-Sensor „Aktuell Bezugspreis“. Er wurde nicht gefunden – ist er in BSFAI deaktiviert?",
     stored: "Strom im Akku: bezahlt", stored_loss: (cost) => `mit Ladeverlusten ${cost}`, stored_empty: "Akku leer",
+    stock_line: "Strom im Akku", stock_pill: (price) => `Akku ${price}`,
+    stock_line_title: "Was eine kWh gekostet hat, die jetzt im Akku steckt (ohne Ladeverluste). Liegt der Strompreis über der Linie, ist der Strom aus dem Akku billiger als der aus dem Netz.",
     stored_none: "Strom im Akku: Kosten noch unbekannt",
     stored_none_title: "Dafür braucht die Preisampel aus den letzten Tagen: Ladestand, Akkuleistung und den BSFAI-Sensor „Aktuell Bezugspreis“ – und den Preis, zu dem der größte Teil des Akku-Inhalts geladen wurde.",
     stored_title: "Was der Strom gekostet hat, der jetzt im Akku steckt – aus den Ladungen der letzten Tage: Netzstrom zum Preis beim Laden, PV-Überschuss zur entgangenen Einspeisevergütung, Strom aus einem anderen Akku zum Netzpreis in dem Moment. Der zweite Wert rechnet die Ladeverluste ein: Ab diesem Strompreis lohnt sich Entladen.",
@@ -106,6 +108,8 @@ const PA_TEXT = {
     past_none: "No price history is stored for this day. Home Assistant usually keeps history for 10 days.",
     past_old: "Earlier days need the BSFAI sensor for the current grid price. It was not found – is it disabled in BSFAI?",
     stored: "Energy in the battery: paid", stored_loss: (cost) => `${cost} incl. charging losses`, stored_empty: "Battery empty",
+    stock_line: "Energy in battery", stock_pill: (price) => `Battery ${price}`,
+    stock_line_title: "What one kWh that is in the battery now has cost (without charging losses). When the electricity price is above the line, energy from the battery is cheaper than from the grid.",
     stored_none: "Energy in the battery: cost not known yet",
     stored_none_title: "This needs data from the last few days: state of charge, battery power and the BSFAI sensor for the current grid price – and the price at which most of the energy in the battery was charged.",
     stored_title: "What the energy now in the battery has cost – from the charging of the last few days: grid energy at the price when it was charged, PV surplus at the feed-in tariff you gave up, energy from another battery at the grid price at that moment. The second value includes charging losses: above this electricity price discharging pays off.",
@@ -148,7 +152,7 @@ const PA_LINES = ["valley", "effective", "peak", "very_cheap", "very_expensive"]
 const PA_THEMES = {
   wattrio: {
     cls: { b: "#3ee08f", l: "#3ee08f", m: "#7f9bb8", h: "#ff6a3d", p: "#ff6a3d", x: "#ff6a3d" },
-    line: { valley: "#3ee08f", effective: "#ff6a3d", peak: "#cfeaff", very_cheap: "#3ee08f", very_expensive: "#ff6a3d" },
+    line: { valley: "#3ee08f", effective: "#ff6a3d", peak: "#cfeaff", very_cheap: "#3ee08f", very_expensive: "#ff6a3d", stock: "#3f8cff" },
     act: { c: "#3ee08f", d: "#ff6a3d", i: "rgba(214,236,255,.18)" },
     bats: ["#e8f4ff", "#ff6b9d", "#8f7dff", "#4dd0e1", "#ffa94d"],
     bar: "#4db2ff", pv: "#ffd43b", now: "#cfeaff",
@@ -163,7 +167,7 @@ const PA_THEMES = {
   },
   neon: {
     cls: { b: "#2ecc71", l: "#2ecc71", m: "#f1c40f", h: "#e74c3c", p: "#e74c3c", x: "#e74c3c" },
-    line: { valley: "#2ecc71", effective: "#e74c3c", peak: "#d0d3d4", very_cheap: "#2ecc71", very_expensive: "#e74c3c" },
+    line: { valley: "#2ecc71", effective: "#e74c3c", peak: "#d0d3d4", very_cheap: "#2ecc71", very_expensive: "#e74c3c", stock: "#2f6bff" },
     act: { c: "#2ecc71", d: "#e74c3c", i: "rgba(255,255,255,.14)" },
     bats: ["#38a3ec", "#e0559a", "#9b6cf0", "#4dd0e1", "#ff9f43"],
     bar: "#d7ff1f", pv: "#ffffff", now: "#b06ad0",
@@ -173,7 +177,7 @@ const PA_THEMES = {
   },
   bsfai: {
     cls: { b: "#25914d", l: "#56cf83", m: "#f0c34e", h: "#e8964a", p: "#f0765b", x: "#c44830" },
-    line: { valley: "#16c4df", effective: "#f4d78b", peak: "#b7c4ce", very_cheap: "#a8e5ba", very_expensive: "#f2aaaa" },
+    line: { valley: "#16c4df", effective: "#f4d78b", peak: "#b7c4ce", very_cheap: "#a8e5ba", very_expensive: "#f2aaaa", stock: "#4a8dff" },
     act: { c: "#1bb7df", d: "#f0c34e", i: "#3b4046" },
     bats: ["#e7e9eb", "#f2aaaa", "#a78bfa", "#16c4df", "#e8964a"],
     bar: "#9fb3c8", pv: "#fff3b0", now: "#dff8ff",
@@ -765,6 +769,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       if ((k === "very_cheap" || k === "very_expensive") && !(V[k] > 0)) continue;
       items.push({ key: k, sw: `<i class="sw dash" style="border-color:${T.line[k]}"></i>`, label: t.short[k], title: t[k] });
     }
+    if (V.stock && !V.stock.empty) items.push({ key: "stock", sw: `<i class="sw ln" style="background:${T.line.stock}"></i>`, label: t.stock_line, title: t.stock_line_title });
     if (this._cfg.show_history && this._act) {
       items.push(null);
       const ks = ["c", "d", "i"].filter((k) => this._act.states.includes(k));
@@ -1051,6 +1056,9 @@ class SmartflowPreisampelCard extends HTMLElement {
     const all = V.p.filter((v) => v != null).map((v) => v * f);
     for (const k of ["valley", "effective", "peak"]) if (vis(k)) V[k].forEach((v) => { if (v != null) all.push(v * f); });
     for (const k of ["very_cheap", "very_expensive"]) if (vis(k) && V[k] > 0) all.push(V[k] * f);
+    // Blaue Linie: was der Strom gekostet hat, der jetzt im Akku steckt (Option show_stored_cost)
+    const stock = V.stock && !V.stock.empty && vis("stock") ? V.stock.avg : null;
+    if (stock !== null) all.push(stock * f);
     const hi = Math.max(...all), lo = Math.min(0, ...all);
     const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
     const pStep = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
@@ -1231,6 +1239,11 @@ class SmartflowPreisampelCard extends HTMLElement {
       if (!vis(k) || !(V[k] > 0)) continue;
       this._el("line", { x1: x0, x2: x1, y1: Yp(V[k]), y2: Yp(V[k]), stroke: T.line[k], "stroke-width": 1, "stroke-opacity": 0.7, "stroke-dasharray": "2 4" }, g);
     }
+    if (stock !== null) {
+      const at = { x1: x0, x2: x1, y1: Yp(stock), y2: Yp(stock) };
+      this._el("line", { ...at, stroke: T.surf, "stroke-width": 5, "stroke-opacity": 0.7 }, g);
+      this._el("line", { ...at, stroke: T.line.stock, "stroke-width": 2.6 }, g);
+    }
     if (now > t0 && now < t1) {
       this._el("line", { x1: X(now), x2: X(now), y1: y0, y2: y1 + stripH, stroke: T.now, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, g);
       this._txt(g, X(now), y0 - 4, `${t.now} ${hhmm(now)}`, { class: "ax", fill: T.now, "text-anchor": "middle" });
@@ -1289,6 +1302,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (now > t0 && now < t1) {
       SOC.forEach((s, i) => { const v = s[s.length - 1].v; if (v != null && vis("bat" + i)) items.push({ y: Ys(v), s: `${this._num(v, 0)} %`, c: T.bats[i % T.bats.length] }); });
       if (V.nowIndex >= 0) { const k = V.cls[V.nowIndex]; items.push({ y: Yp(V.p[V.nowIndex]), s: `${this._num(V.p[V.nowIndex] * f, V.unit.digits)} ${V.unit.short}`, c: T.cls[k] }); }
+      if (stock !== null) items.push({ y: Yp(stock), s: t.stock_pill(`${this._num(stock * f, V.unit.digits)} ${V.unit.short}`), c: T.line.stock });
       if (PV.length && vis("pv")) { const v = PV[PV.length - 1].v || 0; items.push({ y: Math.min(Yb(v), y1 - 10), s: `PV ${v < 1 ? this._num(v * 1000, 0) + " W" : this._num(v, 1) + " kW"}`, c: T.pv }); }
     }
     items.forEach((it) => { it.cy = it.y; });
