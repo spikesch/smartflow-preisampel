@@ -329,7 +329,7 @@ class SmartflowPreisampelCard extends HTMLElement {
           { name: "height", selector: { number: { min: 250, max: 900, step: 10, mode: "box" } } },
         ] },
         { name: "battery_name", selector: { text: {} } },
-        { name: "show_stored_cost", selector: { boolean: {} } },
+        { name: "show_stored_cost", default: true, selector: { boolean: {} } },
         { name: "show_history", selector: { boolean: {} } },
         { name: "show_simulator", selector: { boolean: {} } },
         { name: "simulation_on", selector: { boolean: {} } },
@@ -355,12 +355,12 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (!config || !config.entity) throw new Error("entity required");
     // Aus 1.x: bsfai_style wählt die Farbwelt BSFAI; eigene Farben (colors) gibt es vorerst nicht mehr
     if (config && !config.theme && config.bsfai_style) config = { ...config, theme: "bsfai" };
-    this._cfg = { theme: "wattrio", height: 340, simulator_open: true, show_history: true, show_simulator: true, simulation_on: true, show_stored_cost: false, wattrio: false, refresh_minutes: 5, ...config };
+    this._cfg = { theme: "wattrio", height: 340, simulator_open: true, show_history: true, show_simulator: true, simulation_on: true, show_stored_cost: true, wattrio: false, refresh_minutes: 5, ...config };
     this._T = PA_THEMES[this._cfg.theme] || PA_THEMES.wattrio;
     this._built = false;
     this._src = null; this._x = null; this._act = null; this._sim = null;
     this._off = 0; this._hist = null;
-    this._stock = undefined; this._stockAt = 0;
+    this._stock = undefined; this._stockAt = 0; this._stockAsked = config.show_stored_cost === true;
     this._hidden = new Set(this._cfg.hidden || ["peak", "very_cheap", "very_expensive"]);
     this._simOpen = this._cfg.simulator_open !== false;
     if (this._hass) this._init();
@@ -742,7 +742,8 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (V.stock) {
       const loss = V.eff ? `, ${t.stored_loss(this._fmtP(V.costOut, V.unit))}` : "";
       parts.push(" · ", V.stock.empty ? span("stored", t.stored_title, t.stored_empty) : span("stored", t.stored_title, `${t.stored} `, bold(this._fmtP(V.stock.avg, V.unit), T.lbl), loss));
-    } else if (this._cfg.show_stored_cost && this._stock !== undefined) parts.push(" · ", span("stored", t.stored_none_title, t.stored_none));
+    // Fehlen die Daten dafür, sagt es die Karte nur, wenn jemand die Anzeige selbst eingeschaltet hat
+    } else if (this._stockAsked && this._stock !== undefined) parts.push(" · ", span("stored", t.stored_none_title, t.stored_none));
     if (V.costOut !== null && !(V.stock && V.stock.empty)) {
       const m = V.p[V.nowIndex] - V.costOut, val = bold(this._fmtSigned(m, V.unit), m >= 0 ? T.cls.l : T.cls.p);
       parts.push(" · ", V.stock ? span("keep", t.pays_title, `${m >= 0 ? t.pays : t.pays_not} `, val) : span("keep", t.margin_now_title, `${t.margin_now} `, val));
@@ -943,7 +944,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     this._update();
   }
 
-  // Option show_stored_cost: Verlauf der letzten Tage laden und den Akku-Inhalt nachrechnen. Höchstens alle 15 Minuten,
+  // show_stored_cost (Standard an): Verlauf der letzten Tage laden und den Akku-Inhalt nachrechnen. Höchstens alle 15 Minuten,
   // weil es einige Tage 5-Minuten-Werte sind; beim Entladen ändert sich der Preis je kWh ohnehin nicht.
   async _loadStock() {
     if (!this._cfg.show_stored_cost || this._loadingStock || Date.now() - (this._stockAt || 0) < 14 * 60000) return;
